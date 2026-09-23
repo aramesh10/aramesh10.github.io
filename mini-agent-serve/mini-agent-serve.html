@@ -1,0 +1,1565 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>mini-agent-serve</title>
+  <meta name="description" content="Aditya Ramesh" />
+  <meta name="author" content="Aditya Ramesh" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="mini-agent-serve" />
+  <meta property="og:description" content="Aditya Ramesh" />
+  <meta property="og:url" content="https://aramesh10.github.io/mini-agent-serve/mini-agent-serve.html" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="mini-agent-serve" />
+  <meta name="twitter:description" content="Aditya Ramesh" />
+  <style>
+    :root {
+      --text: #000;
+      --muted: #666;
+      --border: #ddd;
+      --code-bg: #f5f5f5;
+      --bg: #fff;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Times New Roman", Times, serif;
+      font-size: 16px;
+      line-height: 1.55;
+    }
+
+    .page {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 760px) 230px;
+      gap: 48px;
+      max-width: 1316px;
+      margin: 32px auto;
+      padding: 0 24px 60px;
+      align-items: start;
+    }
+
+    aside.sidebar {
+      position: sticky;
+      top: 28px;
+      max-height: calc(100vh - 56px);
+      overflow-y: auto;
+      font-size: 13.5px;
+    }
+
+    aside.sidebar .home-link {
+      display: block;
+      font-size: 14px;
+      margin-bottom: 22px;
+    }
+
+    aside.sidebar .toc-title {
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    aside.sidebar summary.toc-title {
+      cursor: pointer;
+      list-style: none;
+    }
+
+    aside.sidebar summary.toc-title::-webkit-details-marker {
+      display: none;
+    }
+
+    aside.sidebar summary.toc-title::before {
+      content: '\25B8';
+      display: inline-block;
+      margin-right: 5px;
+      transition: transform 0.15s ease;
+    }
+
+    aside.sidebar details[open] summary.toc-title::before {
+      transform: rotate(90deg);
+    }
+
+    aside.sidebar nav a {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 5px 8px 5px 11px;
+      margin-left: -1px;
+      border-left: 2px solid transparent;
+      color: #444;
+      text-decoration: none;
+      line-height: 1.4;
+      text-shadow: 0 0 0 transparent, 0 0 0 transparent;
+      transition: color 0.2s ease, border-left-color 0.2s ease, text-shadow 0.2s ease;
+    }
+
+    aside.sidebar nav a:hover {
+      color: #000;
+      border-left-color: #ccc;
+      text-shadow: 0 0 0.6px currentColor, 0 0 0.6px currentColor;
+      cursor: pointer;
+    }
+
+    aside.sidebar nav a.active {
+      color: #000;
+      border-left-color: #000;
+      text-shadow: 0 0 0.6px currentColor, 0 0 0.6px currentColor;
+    }
+
+    aside.sidebar nav a.toc-main {
+      margin-top: 12px;
+    }
+
+    aside.sidebar nav a.toc-main:first-child {
+      margin-top: 0;
+    }
+
+    aside.sidebar nav a.toc-sub {
+      padding-left: 23px;
+      font-size: 12.5px;
+      color: #777;
+    }
+
+    main {
+      min-width: 0;
+    }
+
+    h1 {
+      font-size: 32px;
+      line-height: 1.15;
+      margin: 8px 0 4px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 40px;
+      font-size: 15px;
+    }
+
+    .repo-link {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 14px 0 8px;
+      font-size: 14px;
+    }
+
+    .repo-link.x-link {
+      margin: 0 0 16px;
+    }
+
+    .repo-link svg {
+      width: 17px;
+      height: 17px;
+      color: #000;
+    }
+
+    .kernel-subtitle {
+      color: var(--muted);
+      margin: -10px 0 20px;
+      font-size: 15px;
+    }
+
+    section.version {
+      margin-bottom: 56px;
+      padding-top: 32px;
+      border-top: 1px solid var(--border);
+    }
+
+    section.version:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    #overview {
+      margin-bottom: 0;
+    }
+
+    #overview p:last-child {
+      margin-bottom: 0;
+    }
+
+    #overview + section.version {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    h2 { font-size: 24px; margin: 8px 0 16px; }
+
+    .gh-link {
+      display: inline-flex;
+      vertical-align: middle;
+      margin-left: 10px;
+      margin-top: -3px;
+      color: var(--muted);
+    }
+
+    .gh-link:hover {
+      color: #000;
+    }
+
+    .gh-link svg {
+      width: 20px;
+      height: 20px;
+    }
+    h3 { font-size: 19px; margin: 30px 0 12px; }
+    h4 { font-size: 16.5px; margin: 22px 0 10px; font-weight: bold; }
+    h5 { font-size: 15.5px; margin: 18px 0 8px; font-weight: bold; color: #222; }
+    h6 { font-size: 14.5px; margin: 14px 0 6px; font-weight: bold; color: #444; }
+
+    p { margin: 0 0 16px; }
+
+    p.centered { text-align: center; }
+
+    a { color: #000; text-decoration: underline; text-underline-offset: 2px; }
+
+    ul, ol { margin: 0 0 16px; padding-left: 24px; }
+    li { margin: 4px 0; }
+
+    .figure {
+      display: block;
+      max-width: 100%;
+      margin: 0 auto 8px;
+    }
+
+    .figure-lg {
+      width: 100%;
+    }
+
+    .figure-md {
+      width: 70%;
+    }
+
+    .figure-spaced {
+      margin-top: 24px;
+      margin-bottom: 24px;
+    }
+
+    code {
+      font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+      font-size: 0.85em;
+      background: var(--code-bg);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-size: 13.5px;
+      line-height: 1.5;
+      max-width: 85%;
+      margin: 0 auto 18px;
+      text-align: left;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      font-size: 1em;
+    }
+
+    pre.snippet {
+      margin-top: 28px;
+    }
+
+    .language-python .kw { color: #a626a4; }
+    .language-python .fn { color: #4078f2; }
+    .language-python .str { color: #50a14f; }
+    .language-python .op { color: #0184bc; }
+    .language-python .cm { color: #a0a1a7; font-style: italic; }
+
+    pre + .code-caption {
+      margin-top: -10px;
+    }
+
+    .code-caption {
+      text-align: center;
+      font-style: italic;
+      font-size: 13.5px;
+      color: var(--muted);
+      margin: 0 0 18px;
+    }
+
+    .operand-table {
+      width: auto;
+      border-collapse: collapse;
+      margin: 0 auto 8px;
+      font-size: 18px;
+    }
+
+    .operand-table td {
+      padding: 4px 32px;
+      text-align: left;
+      border-bottom: none;
+    }
+
+    .operand-table code {
+      font-size: 0.78em;
+    }
+
+    .operand-table td:first-child {
+      white-space: nowrap;
+      color: #111;
+    }
+
+    .operand-table td:last-child {
+      color: #444;
+      white-space: nowrap;
+    }
+
+    .equation-card {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      font-size: 26px;
+      padding: 24px 0 12px;
+      margin: 0 0 6px;
+    }
+
+    .equation-card .eq-body {
+      grid-column: 2;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .equation-card .eq-op {
+      font-size: 0.6em;
+    }
+
+    .equation-card .eq-num {
+      grid-column: 3;
+      justify-self: end;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    blockquote {
+      margin: 0 0 18px;
+      padding: 8px 16px;
+      border-left: 3px solid #999;
+      color: #333;
+      font-size: 15px;
+    }
+
+    .placeholder {
+      border: 1px dashed #999;
+      color: #777;
+      padding: 14px 16px;
+      font-size: 14px;
+      font-style: italic;
+      margin: 0 0 18px;
+      text-align: center;
+    }
+
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 0 0 20px;
+      font-size: 14px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th { font-weight: bold; }
+    td.num, th.num { text-align: right; }
+
+    .src-link {
+      font-size: 0.85em;
+      color: var(--muted);
+      margin: -8px 0 18px;
+      word-break: break-all;
+    }
+
+    .src-link a { color: inherit; }
+
+    .def-table {
+      width: 85%;
+      border-collapse: collapse;
+      margin: 6px auto 22px;
+      font-size: 15px;
+    }
+
+    .def-table.compact {
+      width: fit-content;
+      max-width: 100%;
+      margin-left: 0;
+      margin-right: auto;
+    }
+
+    .def-table.compact td:last-child {
+      padding-left: 32px;
+    }
+
+    .def-table td {
+      padding: 9px 24px 9px 0;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .def-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .def-table td:first-child {
+      white-space: nowrap;
+      color: #111;
+      width: 1%;
+    }
+
+    .def-table td:last-child {
+      color: #333;
+    }
+
+    .def-table td ul {
+      margin: 6px 0 0;
+      padding-left: 20px;
+    }
+
+    .def-table td li {
+      margin: 2px 0;
+    }
+
+    @media (max-width: 860px) {
+      .page {
+        grid-template-columns: 1fr;
+        margin: 0 auto;
+        padding: 16px 16px 40px;
+      }
+
+      aside.sidebar {
+        position: static;
+        max-height: none;
+        margin-bottom: 12px;
+        padding-bottom: 0;
+        border-bottom: none;
+      }
+
+      aside.sidebar .toc-details {
+        display: none;
+      }
+
+      aside.sidebar .home-link {
+        margin-bottom: 0;
+      }
+
+      .def-table {
+        width: 100%;
+      }
+
+      .def-table td:first-child {
+        white-space: normal;
+        width: auto;
+      }
+    }
+
+    @media (min-width: 861px) {
+      aside.sidebar summary.toc-title {
+        cursor: default;
+      }
+
+      aside.sidebar summary.toc-title::before {
+        content: '';
+        margin-right: 0;
+      }
+    }
+    .katex { font-size: 0.9em; }
+  </style>
+  <style>
+    table.bench {
+      font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+      width: 100%;
+      margin: 0;
+      border-top: 1.5px solid #000;
+      border-bottom: 1.5px solid #000;
+    }
+
+    table.bench caption {
+      caption-side: top;
+      text-align: left;
+      font-size: 14px;
+      font-weight: bold;
+      padding: 0 0 6px;
+    }
+
+    table.bench caption code {
+      font-weight: normal;
+    }
+
+    table.bench caption .cap-note {
+      float: right;
+      font-weight: normal;
+      font-style: italic;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    table.bench th, table.bench td {
+      padding: 5px 12px;
+      white-space: nowrap;
+      border-bottom: 1px solid #eee;
+    }
+
+    table.bench thead th {
+      font-family: "Times New Roman", Times, serif;
+      font-size: 13.5px;
+      border-bottom: 1px solid #000;
+      background: #fafafa;
+    }
+
+    table.bench tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    table.bench td:first-child, table.bench th:first-child {
+      text-align: left;
+      font-family: "Times New Roman", Times, serif;
+      font-size: 14px;
+    }
+
+    table.bench th:not(:first-child), table.bench td:not(:first-child) {
+      text-align: right;
+    }
+
+    table.bench tbody tr:hover td {
+      background: #f7f7f7;
+    }
+
+    table.bench tr.highlight td {
+      font-weight: bold;
+    }
+
+    table.bench tr.baseline td {
+      background: #ececec;
+    }
+
+    table.bench tr.group-start td {
+      border-top: 1px solid #999;
+    }
+
+    table.bench td.best {
+      font-weight: bold;
+    }
+
+    table.bench.latency {
+      width: 70%;
+    }
+
+    table.bench.latency td:nth-child(2), table.bench.latency th:nth-child(2) {
+      text-align: center;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 0 0 22px;
+    }
+
+    .table-wrap:has(table.latency) {
+      display: flex;
+      justify-content: center;
+    }
+
+    @media (max-width: 860px) {
+      table.bench.latency {
+        width: 100%;
+      }
+    }
+
+    .table-caption {
+      text-align: center;
+      font-style: italic;
+      font-size: 13.5px;
+      color: var(--muted);
+      margin: 0 0 22px;
+    }
+
+    video.figure {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+    }
+
+    .figure-caption {
+      text-align: center;
+      font-style: italic;
+      font-size: 13.5px;
+      color: var(--muted);
+      margin: 0 0 24px;
+    }
+
+    pre.plain {
+      font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+      white-space: pre;
+    }
+  </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script>
+    window.addEventListener('load', function () {
+      if (typeof renderMathInElement === 'function') {
+        renderMathInElement(document.body, {
+          delimiters: [{ left: '\(', right: '\)', display: false }]
+        });
+      }
+    });
+    (function () {
+      var tocDetails = document.querySelector('.toc-details');
+      if (tocDetails && window.matchMedia('(max-width: 860px)').matches) {
+        tocDetails.removeAttribute('open');
+      }
+    })();
+  </script>
+  <script type="text/javascript">
+    (function(c,l,a,r,i,t,y){
+        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+    })(window, document, "clarity", "script", "xtkpxwwi63");
+  </script>
+</head>
+<body>
+  <div class="page">
+    <aside class="sidebar">
+      <a class="home-link" href="../index.html">&larr; home</a>
+      <details class="toc-details" open>
+      <summary class="toc-title">Contents</summary>
+      <nav id="toc">
+        <a class="toc-main" href="#part-1">Part 1: Implementing nano-vLLM</a>
+        <a class="toc-sub" href="#model">Model</a>
+        <a class="toc-sub" href="#kv-cache">KV cache manager</a>
+        <a class="toc-sub" href="#model-runner">Model runner</a>
+        <a class="toc-sub" href="#serving-engine">Serving engine</a>
+
+        <a class="toc-main" href="#optimizations">Optimizations</a>
+        <a class="toc-sub" href="#model-perf">Model performance</a>
+        <a class="toc-sub" href="#cuda-graphs">CUDA Graphs</a>
+        <a class="toc-sub" href="#flash-attention">Flash Attention</a>
+        <a class="toc-sub" href="#gemm-fusion">GEMM + kernel fusion</a>
+        <a class="toc-sub" href="#torch-compile">torch.compile</a>
+
+        <a class="toc-main" href="#serving-optimizations">Serving optimizations</a>
+        <a class="toc-sub" href="#padding-decode">Padding decode</a>
+        <a class="toc-sub" href="#nvtx">Adding NVTX</a>
+        <a class="toc-sub" href="#simplifying-overhead">Simplifying overhead</a>
+        <a class="toc-sub" href="#chunked-prefill">Chunked prefill</a>
+
+        <a class="toc-main" href="#future-work">Future work</a>
+      </nav>
+      </details>
+    </aside>
+    <main>
+    <h1>mini-agent-serve</h1>
+
+    <section class="version" id="part-1">
+      <h2>Part 1: Implementing nano-vLLM</h2>
+
+      <p>The first goal was to get a minimal serving system similar to nano-vLLM working. This includes:</p>
+
+      <ul>
+        <li>API endpoints for serving and observability</li>
+        <li>Scheduler</li>
+        <li>KV cache manager</li>
+        <li>Devstral 2 model family</li>
+      </ul>
+
+      <h3 id="model">Model</h3>
+
+      <p>I chose Mistral&rsquo;s Devstral 2 model family for a few reasons:</p>
+
+      <ul>
+        <li>Uses GQA, so KV cache implementation is simple</li>
+        <li>Family of model allows us to extend to multi-gpu serving</li>
+        <li>Implemented in BF16 and FP8, allows us to extend to low-precision</li>
+        <li>Optimized for coding agents and relatively new (Dec 2025)</li>
+      </ul>
+
+      <p>I also just wanted something different from the Qwen family. Devstral shares the same architecture as Ministral 3, so I was able to take the <a href="https://github.com/huggingface/transformers/blob/main/src/transformers/models/ministral3/modeling_ministral3.py">HuggingFace Transformer&rsquo;s implementation</a> and modify it for our use under <code>models/devstral2/</code>.</p>
+
+      <p>The Devstral 2 model was implemented as a child class of <code>Model</code>, which enforces Models to support a <code>generate()</code> function that outputs a <code>torch.tensor</code>. <code>Devstral2Config</code> is a child of <code>ModelConfig</code> which contains the model hyperparameters. Each additional supported model will need to support its own configs in order to run. I was able to test a blocking and streaming run of the Devstral Small 2 model.</p>
+
+      <h3 id="kv-cache">KV cache manager</h3>
+
+      <p>I moved on to <code>cache/block_manager.py</code>, which contains <code>KVBlockManager</code>. The initial implementation looked something like this:</p>
+
+      <pre><code class="language-python"><span class="str">"""
+block_manager.py
+prefix sharing not supported yet
+"""</span>
+<span class="kw">from</span> collections <span class="kw">import</span> deque
+
+<span class="kw">from</span> miniagentserve.engine.sequence <span class="kw">import</span> Sequence
+
+<span class="kw">class</span> <span class="fn">KVBlockManager</span>:
+
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, num_blocks: <span class="kw">int</span>, block_size: <span class="kw">int</span>):
+        self.block_size <span class="op">=</span> block_size
+        self.free_block_ids <span class="op">=</span> <span class="fn">deque</span>(<span class="fn">range</span>(num_blocks))
+
+    <span class="kw">def</span> <span class="fn">num_blocks</span>(self, num_tokens: <span class="kw">int</span>):
+        <span class="kw">return</span> (num_tokens <span class="op">+</span> self.block_size <span class="op">-</span> 1) <span class="op">//</span> self.block_size
+
+    <span class="kw">def</span> <span class="fn">can_allocate</span>(self, seq: Sequence):
+        <span class="kw">return</span> <span class="fn">len</span>(self.free_block_ids) <span class="op">&gt;=</span> self.<span class="fn">num_blocks</span>(<span class="fn">len</span>(seq)) <span class="op">-</span> <span class="fn">len</span>(seq.block_table)
+
+    <span class="kw">def</span> <span class="fn">allocate</span>(self, seq: Sequence):
+        <span class="kw">while</span> <span class="fn">len</span>(seq.block_table) <span class="op">&lt;</span> self.<span class="fn">num_blocks</span>(<span class="fn">len</span>(seq)):
+            seq.block_table.<span class="fn">append</span>(self.free_block_ids.<span class="fn">popleft</span>())
+
+    <span class="kw">def</span> <span class="fn">deallocate</span>(self, seq: Sequence):
+        self.free_block_ids.<span class="fn">extend</span>(seq.block_table)
+        seq.block_table.<span class="fn">clear</span>()
+        seq.num_cached_tokens <span class="op">=</span> 0</code></pre>
+
+      <p>Very simple, does not support prefix sharing yet. Its implementation was based on the KV Cache Manager described in the <a href="https://arxiv.org/pdf/2309.06180">vLLM paper</a>. In addition, I added <code>Sequence</code>, defined below:</p>
+
+      <pre><code class="language-python"><span class="kw">class</span> <span class="fn">Sequence</span>:
+
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, token_ids: <span class="kw">list</span>[<span class="kw">int</span>], sampling_params: SamplingParams <span class="op">=</span> <span class="fn">SamplingParams</span>()):
+        self.token_ids <span class="op">=</span> token_ids
+        self.num_prompt_tokens <span class="op">=</span> <span class="fn">len</span>(token_ids)
+        self.num_cached_tokens <span class="op">=</span> 0          <span class="cm"># tokens whose K/V are already in the cache</span>
+        self.block_table: <span class="kw">list</span>[<span class="kw">int</span>] <span class="op">=</span> []
+        self.temperature <span class="op">=</span> sampling_params.temperature
+        self.max_tokens <span class="op">=</span> sampling_params.max_tokens
+
+    <span class="kw">def</span> <span class="fn">__len__</span>(self):
+        <span class="kw">return</span> <span class="fn">len</span>(self.token_ids)
+
+    <span class="op">@property</span>
+    <span class="kw">def</span> <span class="fn">completion_token_ids</span>(self):
+        <span class="kw">return</span> self.token_ids[self.num_prompt_tokens:]</code></pre>
+
+      <p>This contains the information and state of a single request as it passes through the serving system.</p>
+
+      <h3 id="model-runner">Model runner</h3>
+
+      <p>Next, I implemented the <code>ModelRunner</code>, which handles the generation of tokens given a set of requests. The user would provide the runner with a <code>Model</code> and <code>KVBlockManager</code>. In my initial implementation of Devstral 2, I used <code>torch.nn.functional.scaled_dot_product_attention</code> (SDPA). This was changed to use <code>torch.nn.attention.flex_attention</code> to support paged KV caches. I initially implemented <code>ModelRunner</code> to support the looped generation and streaming, but ran into issues organizing each system&rsquo;s responsibility when I moved on to the next part, so I simplified <code>ModelRunner</code> to handle just a generation step for <code>Model</code> given a batch of requests. It runs a <code>prepare</code> prior to the model&rsquo;s forward call, setting the inputs and metadata for the KV cache that then gets passed into the model&rsquo;s forward call. In this form, <code>ModelRunner</code> remains mainly as a simple wrapper around <code>Model.request()</code>, but we will extend this later to handle P/D disaggregation and multi-gpu support.</p>
+
+      <h3 id="serving-engine">Serving engine</h3>
+
+      <p>The final part to implement is the <code>ServingEngine</code>. This takes in user requests, stores them into a queue that then handles routing to the dispatcher. The initial implementation goes as follows:</p>
+
+      <ul>
+        <li><code>ServingEngine</code> starts as soon as server start running</li>
+        <li>User sends a request with a prompt</li>
+        <li>Request is added to <code>ServingEngine</code> waiting queue</li>
+        <li>On the next model step, the scheduler will schedule a single prefill (requests waiting), otherwise, schedule batched decode step</li>
+        <li>Run inference step with <code>ModelRunner</code></li>
+        <li>Check for <code>EOS</code> token and return finished sequence requests</li>
+      </ul>
+
+      <p>This gives us a very naive implementation for the <code>ServingEngine</code>. Here&rsquo;s the file below:</p>
+
+      <pre><code class="language-python"><span class="str">"""
+serving_engine.py
+"""</span>
+<span class="kw">import</span> os
+<span class="kw">import</span> time
+<span class="kw">from</span> typing <span class="kw">import</span> Callable
+<span class="kw">from</span> collections <span class="kw">import</span> deque
+
+<span class="kw">from</span> tokenizers <span class="kw">import</span> Tokenizer
+
+<span class="kw">from</span> miniagentserve.engine.model_runner <span class="kw">import</span> ModelRunner
+<span class="kw">from</span> miniagentserve.engine.block_manager <span class="kw">import</span> KVBlockManager
+<span class="kw">from</span> miniagentserve.engine.sequence <span class="kw">import</span> SamplingParams, Sequence
+<span class="kw">from</span> miniagentserve.models.utils <span class="kw">import</span> _resolve_checkpoint_dir
+
+<span class="kw">class</span> <span class="fn">ServingEngine</span>:
+
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, path: <span class="kw">str</span>, num_blocks: <span class="kw">int</span> <span class="op">=</span> 4096, block_size: <span class="kw">int</span> <span class="op">=</span> 16, max_num_seqs: <span class="kw">int</span> <span class="op">=</span> 64):
+        self.model_runner <span class="op">=</span> <span class="fn">ModelRunner</span>(path, num_blocks, block_size)
+        self.tokenizer <span class="op">=</span> Tokenizer.<span class="fn">from_file</span>(os.path.<span class="fn">join</span>(<span class="fn">_resolve_checkpoint_dir</span>(path), <span class="str">"tokenizer.json"</span>))
+        self.max_num_seqs <span class="op">=</span> max_num_seqs
+        self.block_manager <span class="op">=</span> <span class="fn">KVBlockManager</span>(num_blocks, block_size)
+        self.waiting: deque[Sequence] <span class="op">=</span> <span class="fn">deque</span>()
+        self.running: deque[Sequence] <span class="op">=</span> <span class="fn">deque</span>()
+
+    <span class="kw">def</span> <span class="fn">run</span>(self):
+        <span class="kw">while</span> <span class="kw">True</span>:
+            <span class="kw">if</span> self.<span class="fn">has_no_work</span>():
+                time.<span class="fn">sleep</span>(0.001)
+                <span class="kw">continue</span>
+            next_tokens <span class="op">=</span> self.<span class="fn">step</span>()
+            <span class="kw">for</span> seq <span class="kw">in</span> next_tokens:
+                seq.<span class="fn">on_finish</span>(self.tokenizer.<span class="fn">decode</span>(seq.completion_token_ids))
+
+    <span class="kw">def</span> <span class="fn">add_request</span>(self, prompt: <span class="kw">str</span>, sampling_params: SamplingParams <span class="op">=</span> <span class="fn">SamplingParams</span>(), on_finish: Callable[[<span class="kw">str</span>], <span class="kw">None</span>] <span class="op">|</span> <span class="kw">None</span> <span class="op">=</span> <span class="kw">None</span>):
+        bos_token_id <span class="op">=</span> self.model_runner.model.config.bos_token_id
+        prompt <span class="op">=</span> [bos_token_id] <span class="op">+</span> self.tokenizer.<span class="fn">encode</span>(prompt).ids
+        seq <span class="op">=</span> <span class="fn">Sequence</span>(prompt, sampling_params, on_finish)
+        self.waiting.<span class="fn">append</span>(seq)
+        <span class="kw">return</span> seq
+
+    <span class="kw">def</span> <span class="fn">preempt</span>(self, seq: Sequence):
+        self.block_manager.<span class="fn">deallocate</span>(seq)
+        self.waiting.<span class="fn">appendleft</span>(seq)
+
+    <span class="kw">def</span> <span class="fn">schedule</span>(self) <span class="op">-&gt;</span> <span class="kw">list</span>[Sequence]:
+        <span class="kw">if</span> self.waiting <span class="kw">and</span> <span class="fn">len</span>(self.running) <span class="op">&lt;</span> self.max_num_seqs:
+            seq <span class="op">=</span> self.waiting[0]
+            <span class="kw">if</span> self.block_manager.<span class="fn">can_allocate</span>(seq):
+                self.waiting.<span class="fn">popleft</span>()
+                self.block_manager.<span class="fn">allocate</span>(seq)
+                self.running.<span class="fn">append</span>(seq)
+                <span class="kw">return</span> [seq]
+
+        scheduled <span class="op">=</span> []
+        <span class="kw">while</span> self.running:
+            seq <span class="op">=</span> self.running.<span class="fn">popleft</span>()
+            <span class="kw">while</span> <span class="kw">not</span> self.block_manager.<span class="fn">can_allocate</span>(seq):
+                <span class="kw">if</span> self.running:
+                    self.<span class="fn">preempt</span>(self.running.<span class="fn">pop</span>())
+                <span class="kw">else</span>:
+                    self.<span class="fn">preempt</span>(seq)
+                    <span class="kw">break</span>
+            <span class="kw">else</span>:
+                self.block_manager.<span class="fn">allocate</span>(seq)
+                scheduled.<span class="fn">append</span>(seq)
+        self.running.<span class="fn">extend</span>(scheduled)
+        <span class="kw">return</span> scheduled
+
+    <span class="kw">def</span> <span class="fn">step</span>(self) <span class="op">-&gt;</span> <span class="kw">list</span>[Sequence]:
+        seqs <span class="op">=</span> self.<span class="fn">schedule</span>()
+        token_ids <span class="op">=</span> self.model_runner.<span class="fn">run</span>(seqs)
+        eos_token_id <span class="op">=</span> self.model_runner.model.config.eos_token_id
+        finished <span class="op">=</span> []
+        <span class="kw">for</span> seq, token_id <span class="kw">in</span> <span class="fn">zip</span>(seqs, token_ids):
+            seq.num_cached_tokens <span class="op">=</span> <span class="fn">len</span>(seq)
+            seq.token_ids.<span class="fn">append</span>(token_id)
+            <span class="kw">if</span> token_id <span class="op">==</span> eos_token_id <span class="kw">or</span> <span class="fn">len</span>(seq.completion_token_ids) <span class="op">==</span> seq.max_tokens:
+                self.running.<span class="fn">remove</span>(seq)
+                self.block_manager.<span class="fn">deallocate</span>(seq)
+                finished.<span class="fn">append</span>(seq)
+        <span class="kw">return</span> finished
+
+    <span class="kw">def</span> <span class="fn">has_no_work</span>(self):
+        <span class="kw">return</span> <span class="kw">not</span> self.waiting <span class="kw">and</span> <span class="kw">not</span> self.running</code></pre>
+
+      <p>Lots of optimizations that can be done, especially with how requests are scheduled. Prefills are scheduled one at a time opportunistically and decodes are batched together. But this gives us a working serving system!</p>
+
+      <p>I added a simple endpoint:</p>
+
+      <pre><code class="language-python"><span class="op">@app</span>.<span class="fn">post</span>(<span class="str">"/generate"</span>)
+<span class="kw">async def</span> <span class="fn">generate</span>(req: Request):
+    loop <span class="op">=</span> asyncio.<span class="fn">get_running_loop</span>()
+    future <span class="op">=</span> loop.<span class="fn">create_future</span>()
+    engine.<span class="fn">add_request</span>(req.prompt, req, <span class="kw">lambda</span> text: loop.<span class="fn">call_soon_threadsafe</span>(future.set_result, text))
+    <span class="kw">return</span> {<span class="str">"text"</span>: <span class="kw">await</span> future}</code></pre>
+
+      <p>I tested correctness, then made the enabled the endpoint to do streaming and added a simple benchmark with Claude:</p>
+
+      <video class="figure" controls muted playsinline preload="metadata" src="video/mini-agent-serve-demo-1.mp4"></video>
+      <p class="figure-caption">Streaming generation and the benchmark harness.</p>
+
+      <p>It works!</p>
+
+      <p>I also had Claude to add a lightweight observability stack that measures TPOT (ms/token), TTFT (ms), and E2E (ms) for every request and output tokens/s, GPU utilization, KV-cache utilization, and queueing latency monitoring of the engine.</p>
+    </section>
+
+    <section class="version" id="optimizations">
+      <h2>Optimizations</h2>
+
+      <p>The benchmark used comes from <a href="https://developer.nvidia.com/blog/benchmarking-llm-inference-at-scale-with-aiperf/">AIPerf</a>:</p>
+
+      <ul>
+        <li>Prompts: Synthetic prompts averaging 512 tokens</li>
+        <li>Output: Limit 128 tokens</li>
+        <li>5 warmup requests</li>
+        <li>200 benchmark requests</li>
+        <li>16 concurrent requests</li>
+      </ul>
+
+      <p>The benchmark keeps 16 requests in flight until 200 total requests are complete. AIPerf gives us many metrics, but we are focusing on:</p>
+
+      <ul>
+        <li>Time to First Token (TTFT)</li>
+        <li>Inter-Token Latency (ITL)</li>
+        <li>Output Token Throughput</li>
+      </ul>
+
+      <p>Running the benchmark gives us:</p>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>TTFT (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>naive</td><td>303.31</td><td>53.50</td><td>678.96</td><td>626.39</td><td>534.19</td><td>302.52</td><td>170.05</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>200.44</td><td>23.35</td><td>321.27</td><td>320.79</td><td>301.58</td><td>190.12</td><td>73.82</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>ITL (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>naive</td><td>39.01</td><td>34.63</td><td>71.03</td><td>43.12</td><td>40.91</td><td>38.87</td><td>2.86</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>5.68</td><td>5.28</td><td>7.74</td><td>7.47</td><td>6.22</td><td>5.49</td><td>0.41</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>Throughput (tok/s)</th><th>avg</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>naive</td><td>373.91</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>2,138.45</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Very slow! Before going into the serving system optimizations, let&rsquo;s look at the model performance. Using <code>vllm bench latency</code>, we can measure vllm&rsquo;s performance at the model level. We can measure prefill latency with input length of 512 tokens and max output length of 1. Then we can measure decode performance with input length of 512 tokens, max output length of n, and subtract the full latency with the prefill latency to get decode performance for the n tokens. Doing this gives us the following table:</p>
+
+      <h3 id="model-perf">Model performance optimizations</h3>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini (baseline)<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>35.48</td><td>14,431.5</td></tr>
+            <tr><td>prefill</td><td>16</td><td>316.85</td><td>25,854.5</td></tr>
+            <tr><td>decode</td><td>1</td><td>43.36</td><td>23.1</td></tr>
+            <tr><td>decode</td><td>16</td><td>44.93</td><td>356.1</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>vLLM<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>48.02</td><td>10,662.7</td></tr>
+            <tr><td>prefill</td><td>16</td><td>192.31</td><td>42,597.3</td></tr>
+            <tr><td>decode</td><td>1</td><td>5.35</td><td>186.9</td></tr>
+            <tr><td>decode</td><td>16</td><td>6.30</td><td>2,538.9</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>To see the impact of <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html">CUDA Graphs</a> and <code>torch.compile</code>, vLLM allows us to disable both.</p>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>vLLM w/o CUDA Graph<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>55.33</td><td>9,253.4</td></tr>
+            <tr><td>prefill</td><td>16</td><td>171.97</td><td>47,636.7</td></tr>
+            <tr><td>decode</td><td>1</td><td>48.06</td><td>20.8</td></tr>
+            <tr><td>decode</td><td>16</td><td>47.91</td><td>334.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>vLLM w/o CUDA Graph + w/o <code>torch.compile</code><span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>69.21</td><td>7,398.1</td></tr>
+            <tr><td>prefill</td><td>16</td><td>394.68</td><td>20,756.1</td></tr>
+            <tr><td>decode</td><td>1</td><td>56.10</td><td>17.8</td></tr>
+            <tr><td>decode</td><td>16</td><td>64.94</td><td>246.4</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>This looks closer to our model&rsquo;s performance!</p>
+
+      <h4 id="cuda-graphs">Optimization 1: CUDA Graphs</h4>
+
+      <p>CUDA graphs allows us to remove the overhead of kernel launch given a known sequence of kernels. This is especially useful when we run a series of kernels that are latency bound, such as small-M GEMMs, found often in decode regimes. We have to apply this to a set of known kernels, so we need to know the shape of each operation ahead of time. The M size is often the product of our batch size and the number of tokens we are processing. For decode, this is equal to our batch size. We can support a set of batch sizes and construct a graph for each. But for prefill, there could be an arbitrary number of tokens. We will ignore the prefill case as there isn&rsquo;t a common prefill shape and CUDA graphs generally help improve latency-bound kernels, while prefill mainly use kernels that are compute-bound.</p>
+
+      <p>We can create CUDA graphs easily <a href="https://docs.nvidia.com/dl-cuda-graph/latest/">in PyTorch</a>, so the following method was added to <code>ModelRunner</code>:</p>
+
+      <pre><code class="language-python"><span class="op">@torch</span>.inference_mode()
+<span class="kw">def</span> <span class="fn">compile_graph</span>(self, fixed_m: <span class="kw">list</span>[<span class="kw">int</span>]):
+    pool <span class="op">=</span> torch.cuda.<span class="fn">graph_pool_handle</span>()
+    side <span class="op">=</span> torch.cuda.<span class="fn">Stream</span>()
+    self.graphs: <span class="kw">dict</span>[<span class="kw">int</span>, torch.cuda.CUDAGraph] <span class="op">=</span> <span class="fn">dict</span>()
+    self.graph_input_buffers: <span class="kw">dict</span>[<span class="kw">int</span>, ModelRunnerGraphInputs] <span class="op">=</span> <span class="fn">dict</span>()
+    self.graph_output_buffers: <span class="kw">dict</span>[<span class="kw">int</span>, ModelRunnerGraphOutputs] <span class="op">=</span> <span class="fn">dict</span>()
+    <span class="kw">for</span> m <span class="kw">in</span> fixed_m:
+        inputs <span class="op">=</span> ModelRunnerGraphInputs.<span class="fn">alloc</span>(m, self.num_blocks, self.device)
+        self.graph_input_buffers[m] <span class="op">=</span> inputs
+
+        side.<span class="fn">wait_stream</span>(torch.cuda.<span class="fn">current_stream</span>())
+        <span class="kw">with</span> torch.cuda.<span class="fn">stream</span>(side):
+            <span class="kw">for</span> _ <span class="kw">in</span> <span class="fn">range</span>(3):
+                self.<span class="fn">forward</span>(inputs)
+        torch.cuda.<span class="fn">current_stream</span>().<span class="fn">wait_stream</span>(side)
+
+        g <span class="op">=</span> torch.cuda.<span class="fn">CUDAGraph</span>()
+        <span class="kw">with</span> torch.cuda.<span class="fn">graph</span>(g, pool<span class="op">=</span>pool):
+            self.graph_output_buffers[m] <span class="op">=</span> self.<span class="fn">forward</span>(inputs)
+        self.graphs[m] <span class="op">=</span> g</code></pre>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + CUDA Graphs<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>29.12</td><td>17,584.3</td></tr>
+            <tr><td>prefill</td><td>16</td><td>308.86</td><td>26,523.5</td></tr>
+            <tr><td>decode</td><td>1</td><td>12.66</td><td>79.0</td></tr>
+            <tr><td>decode</td><td>16</td><td>14.41</td><td>1,110.5</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>The decode performance improved from ~45 ms to 12 ms!</p>
+
+      <h4 id="flash-attention">Optimization 2: Flash Attention</h4>
+
+      <p>Comparing performance between <code>torch.compile(flex_attention)</code>, FlashInfer, and TensorRT-LLM&rsquo;s implemenation, we get:</p>
+
+      <div class="table-wrap">
+        <table class="bench attn">
+          <caption>Attention kernel latency (ms) and error<span class="cap-note">fastest in bold</span></caption>
+          <thead>
+            <tr><th>Mode</th><th>Batch</th><th>Seq</th><th>FlashInfer</th><th>TRT-LLM</th><th>flex</th><th>FI err</th><th>TRT err</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>512</td><td>0.0286</td><td>0.0232</td><td class="best">0.0209</td><td>0.0039</td><td>0.0039</td></tr>
+            <tr><td>prefill</td><td>1</td><td>2048</td><td>0.0990</td><td class="best">0.0645</td><td>0.1494</td><td>0.0039</td><td>0.0039</td></tr>
+            <tr><td>prefill</td><td>1</td><td>8192</td><td>0.6181</td><td class="best">0.5155</td><td>1.4957</td><td>0.0078</td><td>0.0078</td></tr>
+            <tr><td>prefill</td><td>16</td><td>512</td><td>0.1445</td><td class="best">0.0851</td><td>0.2307</td><td>0.0039</td><td>0.0039</td></tr>
+            <tr><td>prefill</td><td>16</td><td>2048</td><td>0.9607</td><td class="best">0.6182</td><td>1.8212</td><td>0.0078</td><td>0.0078</td></tr>
+            <tr><td>prefill</td><td>16</td><td>8192</td><td>9.2658</td><td class="best">7.5545</td><td>21.4587</td><td>0.0078</td><td>0.0078</td></tr>
+            <tr class="group-start"><td>decode</td><td>1</td><td>512</td><td>0.0137</td><td class="best">0.0122</td><td>0.0551</td><td>0.0020</td><td>0.0020</td></tr>
+            <tr><td>decode</td><td>1</td><td>2048</td><td>0.0160</td><td class="best">0.0127</td><td>0.0920</td><td>0.0010</td><td>0.0005</td></tr>
+            <tr><td>decode</td><td>1</td><td>8192</td><td>0.0236</td><td class="best">0.0205</td><td>0.3219</td><td>0.0003</td><td>0.0002</td></tr>
+            <tr><td>decode</td><td>16</td><td>512</td><td>0.0235</td><td class="best">0.0166</td><td>0.0665</td><td>0.0039</td><td>0.0020</td></tr>
+            <tr><td>decode</td><td>16</td><td>2048</td><td>0.0440</td><td class="best">0.0357</td><td>0.1985</td><td>0.0010</td><td>0.0010</td></tr>
+            <tr><td>decode</td><td>16</td><td>8192</td><td>0.1099</td><td class="best">0.1001</td><td>0.7290</td><td>0.0005</td><td>0.0005</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>By replacing the attention kernel with TensorRT-LLM&rsquo;s implementation, the model&rsquo;s performance is now:</p>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + TensorRT-LLM attention<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>27.00</td><td>18,966.3</td></tr>
+            <tr><td>prefill</td><td>16</td><td>300.75</td><td>27,239.0</td></tr>
+            <tr><td>decode</td><td>1</td><td>11.58</td><td>86.4</td></tr>
+            <tr><td>decode</td><td>16</td><td>13.44</td><td>1,190.8</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 id="gemm-fusion">Optimization 3: Optimized GEMM + kernel fusion</h4>
+
+      <p>We currently use <code>torch._scaled_mm</code>, which calls cuBLAS in the backend. I considered using autotuned FlashInfer FP8 GEMM but didn&rsquo;t see any improvement.</p>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini (<code>torch._scaled_mm</code>)<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>26.74</td><td>19,149.1</td></tr>
+            <tr><td>prefill</td><td>16</td><td>299.72</td><td>27,332.2</td></tr>
+            <tr><td>decode</td><td>1</td><td>13.13</td><td>76.1</td></tr>
+            <tr><td>decode</td><td>16</td><td>14.94</td><td>1,071.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini (FlashInfer GEMM autotuned)<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>26.77</td><td>19,123.8</td></tr>
+            <tr><td>prefill</td><td>16</td><td>300.06</td><td>27,300.9</td></tr>
+            <tr><td>decode</td><td>1</td><td>13.15</td><td>76.0</td></tr>
+            <tr><td>decode</td><td>16</td><td>14.99</td><td>1,067.1</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h5><code>silu_and_mul</code></h5>
+
+      <p>FlashInfer does offer many other kernels. One such kernel is the <a href="https://docs.flashinfer.ai/generated/flashinfer.activation.silu_and_mul.html"><code>flashinfer.activation.silu_and_mul</code></a>, which allows us to fuse operations within our MLP.</p>
+
+      <p>Previous we had</p>
+
+      <pre><code class="language-python"><span class="kw">class</span> <span class="fn">Devstral2MLP</span>(nn.Module):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, config: Devstral2Config):
+        <span class="fn">super</span>().<span class="fn">__init__</span>()
+        self.gate_proj <span class="op">=</span> <span class="fn">FP8Linear</span>(config.hidden_size, config.intermediate_size)
+        self.up_proj <span class="op">=</span> <span class="fn">FP8Linear</span>(config.hidden_size, config.intermediate_size)
+        self.down_proj <span class="op">=</span> <span class="fn">FP8Linear</span>(config.intermediate_size, config.hidden_size)
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, x: torch.Tensor) <span class="op">-&gt;</span> torch.Tensor:
+        <span class="kw">return</span> self.<span class="fn">down_proj</span>(F.<span class="fn">silu</span>(self.<span class="fn">gate_proj</span>(x)) <span class="op">*</span> self.<span class="fn">up_proj</span>(x))</code></pre>
+
+      <p>which becomes</p>
+
+      <pre><code class="language-python"><span class="kw">class</span> <span class="fn">Devstral2MLP</span>(nn.Module):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, config: Devstral2Config):
+        <span class="fn">super</span>().<span class="fn">__init__</span>()
+        self.gate_up_proj <span class="op">=</span> <span class="fn">FP8Linear</span>(config.hidden_size, 2 <span class="op">*</span> config.intermediate_size)
+        self.down_proj <span class="op">=</span> <span class="fn">FP8Linear</span>(config.intermediate_size, config.hidden_size)
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, x: torch.Tensor) <span class="op">-&gt;</span> torch.Tensor:
+        <span class="kw">return</span> self.<span class="fn">down_proj</span>(<span class="fn">silu_and_mul</span>(self.<span class="fn">gate_up_proj</span>(x), enable_pdl<span class="op">=</span><span class="kw">True</span>))</code></pre>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + <code>silu_and_mul</code><span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>24.75</td><td>20,684.4</td></tr>
+            <tr><td>prefill</td><td>16</td><td>285.80</td><td>28,663.3</td></tr>
+            <tr><td>decode</td><td>1</td><td>12.50</td><td>80.0</td></tr>
+            <tr><td>decode</td><td>16</td><td>14.16</td><td>1,130.2</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h5><code>fused_add_rmsnorm_quant</code></h5>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + <code>fused_add_rmsnorm_quant</code><span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>18.14</td><td>28,229.3</td></tr>
+            <tr><td>prefill</td><td>16</td><td>224.42</td><td>36,503.5</td></tr>
+            <tr><td>decode</td><td>1</td><td>9.07</td><td>110.2</td></tr>
+            <tr><td>decode</td><td>16</td><td>9.53</td><td>1,678.6</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h5><code>apply_rope_with_cos_sin_cache_inplace</code></h5>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + <code>apply_rope_with_cos_sin_cache_inplace</code><span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>16.55</td><td>30,935.5</td></tr>
+            <tr><td>prefill</td><td>16</td><td>208.16</td><td>39,353.7</td></tr>
+            <tr><td>decode</td><td>1</td><td>8.06</td><td>124.1</td></tr>
+            <tr><td>decode</td><td>16</td><td>8.28</td><td>1,932.3</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h5><code>append_paged_kv_cache</code></h5>
+
+      <p>In the attention module, rather than use two <code>index_copy_</code>, we can call <code>append_paged_kv_cache</code>.</p>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + <code>append_paged_kv_cache</code><span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>16.48</td><td>31,074.2</td></tr>
+            <tr><td>prefill</td><td>16</td><td>207.99</td><td>39,387.2</td></tr>
+            <tr><td>decode</td><td>1</td><td>7.32</td><td>136.7</td></tr>
+            <tr><td>decode</td><td>16</td><td>7.47</td><td>2,141.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 id="torch-compile"><code>torch.compile</code></h4>
+
+      <p>We then add run <code>torch.compile</code> to fuse any of the remaining operations. We have to add a warmup pass before compiling as FlashInfer relies on kernel compilation and loading.</p>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + <code>torch.compile</code><span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>36.45</td><td>14,046.2</td></tr>
+            <tr><td>prefill</td><td>16</td><td>169.40</td><td>48,358.9</td></tr>
+            <tr><td>decode</td><td>1</td><td>5.78</td><td>173.0</td></tr>
+            <tr><td>decode</td><td>16</td><td>5.85</td><td>2,733.2</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Our prefill batch size 1 performance got worse. A few <a href="https://github.com/pytorch/pytorch/issues/179697">GitHub</a> <a href="https://github.com/ScalingIntelligence/KernelBench/issues/68">issues</a> points to the issue that <code>torch.compile</code> with the <code>dynamic</code> flag set to <code>True</code> adds CPU overhead. This in conjunction with prefill not using CUDA Graphs results in lower performance for prefill shapes with low batch sizes. Doing a sweep of different batch sizes for prefill comparing eager mode with <code>torch.compile</code>, we find the cross over point occuring at batch size 4. Going forward, we select the <code>torch.compile</code>-ed model for decode and prefill with batch sizes above 4, otherwise we choose eager mode. We now get</p>
+
+      <div class="table-wrap">
+        <table class="bench latency">
+          <caption>mini + <code>torch.compile</code> (eager for prefill batch &le; 4)<span class="cap-note">input_len = 512</span></caption>
+          <thead>
+            <tr><th>Phase</th><th>Batch</th><th>Latency (ms)</th><th>Throughput (tok/s)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>prefill</td><td>1</td><td>16.15</td><td>31,708.9</td></tr>
+            <tr><td>prefill</td><td>16</td><td>170.42</td><td>48,069.7</td></tr>
+            <tr><td>decode</td><td>1</td><td>6.08</td><td>164.5</td></tr>
+            <tr><td>decode</td><td>16</td><td>6.19</td><td>2,583.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Running on our serving benchmark, we now get</p>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>TTFT (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>303.31</td><td>53.50</td><td>678.96</td><td>626.39</td><td>534.19</td><td>302.52</td><td>170.05</td></tr>
+            <tr class="highlight"><td>ours &mdash; kernel optimizations</td><td>135.83</td><td>32.42</td><td>309.94</td><td>294.54</td><td>241.79</td><td>119.04</td><td>73.13</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>200.44</td><td>23.35</td><td>321.27</td><td>320.79</td><td>301.58</td><td>190.12</td><td>73.82</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>ITL (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>39.01</td><td>34.63</td><td>71.03</td><td>43.12</td><td>40.91</td><td>38.87</td><td>2.86</td></tr>
+            <tr class="highlight"><td>ours &mdash; kernel optimizations</td><td>9.11</td><td>6.16</td><td>28.09</td><td>27.73</td><td>9.76</td><td>8.74</td><td>2.89</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>5.68</td><td>5.28</td><td>7.74</td><td>7.47</td><td>6.22</td><td>5.49</td><td>0.41</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>Throughput (tok/s)</th><th>avg</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>373.91</td></tr>
+            <tr class="highlight"><td>ours &mdash; kernel optimizations</td><td>1,366.42</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>2,138.45</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="version" id="serving-optimizations">
+      <h2>Serving optimizations</h2>
+
+      <h3 id="padding-decode">Optimization 1: Padding decode</h3>
+
+      <p>The first observation we see is that despite our model performing with similar performance as vLLM&rsquo;s implementation, we have a high p90+ value for ITL. The simplest hypothesis is that on some inference steps, our decode batch sizes does not match the compiled CUDA graphs set we have. Printing out shows the occasional batch size 15 and 5, followed by it declining by one at the tail of the benchmark as we don&rsquo;t send anymore requests.</p>
+
+      <p>The simplest solution is to pad the decode to the nearest batch size with a supported CUDA Graph. Do this results in the following</p>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>TTFT (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>303.31</td><td>53.50</td><td>678.96</td><td>626.39</td><td>534.19</td><td>302.52</td><td>170.05</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>135.83</td><td>32.42</td><td>309.94</td><td>294.54</td><td>241.79</td><td>119.04</td><td>73.13</td></tr>
+            <tr class="highlight"><td>ours &mdash; padding decode</td><td>109.01</td><td>19.79</td><td>303.69</td><td>275.59</td><td>219.46</td><td>98.46</td><td>76.79</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>200.44</td><td>23.35</td><td>321.27</td><td>320.79</td><td>301.58</td><td>190.12</td><td>73.82</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>ITL (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>39.01</td><td>34.63</td><td>71.03</td><td>43.12</td><td>40.91</td><td>38.87</td><td>2.86</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>9.11</td><td>6.16</td><td>28.09</td><td>27.73</td><td>9.76</td><td>8.74</td><td>2.89</td></tr>
+            <tr class="highlight"><td>ours &mdash; padding decode</td><td>7.25</td><td>5.45</td><td>16.39</td><td>8.36</td><td>7.96</td><td>7.26</td><td>0.93</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>5.68</td><td>5.28</td><td>7.74</td><td>7.47</td><td>6.22</td><td>5.49</td><td>0.41</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>Throughput (tok/s)</th><th>avg</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>373.91</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>1,366.42</td></tr>
+            <tr class="highlight"><td>ours &mdash; padding decode</td><td>1,918.97</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>2,138.45</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="nvtx">Adding NVTX</h3>
+
+      <img class="figure figure-lg figure-spaced" src="figs/decode_cuda_stream.png" alt="Nsight timeline of a decode step showing a large cudaStreamSynchronize" />
+
+      <p>The large <code>cudaStreamSynchronize</code> is caused a dependency that requires the CPU to wait on the GPU. In our case, this is the <code>self.model_runner.run(seqs).tolist()</code> which runs the forward pass of our sequence and converts the GPU tensor into a CPU list with <code>tolist()</code>. This is unavoidable as we have to return the next token to the user.</p>
+
+      <p>However, the decode step, labeled as <code>graph_replay m=1 ...</code> and the sampling step, labeled as <code>Mode...</code>, are separated by a sync, leading to an unneccessary bubble. The sync was caused by a host to device copy</p>
+
+      <p>Essentially, we had the following:</p>
+
+      <pre class="plain">loop until EOS:
+    dispatch decode
+    CPU sync            // waits until stream is fully empty
+    dispatch sample     // launch overhead is visible</pre>
+
+      <p>which was changed to</p>
+
+      <pre class="plain">loop until EOS:
+    CPU sync            // waits until stream is fully empty
+    dispatch decode
+    dispatch sample     // sample kernel is queued after decode, launch overhead is hidden</pre>
+
+      <p>The second version allows us to hide the launch overhead of the sample. Now our Nsight Compute looks like this:</p>
+
+      <img class="figure figure-lg figure-spaced" src="figs/decode_remove_sync.png" alt="Nsight timeline after moving the CPU sync ahead of the decode dispatch" />
+
+      <p>Notice step time reduced from 6.1 ms to 5.9 ms! We can see the serving overhead at the beginning portion of each decode step.</p>
+
+      <h3 id="simplifying-overhead">Optimization 2: Simplifying overhead</h3>
+
+      <img class="figure figure-lg figure-spaced" src="figs/serving_overhead.png" alt="Serving overhead at the start of each decode step" />
+
+      <p>Let&rsquo;s look at each part one-by-one.</p>
+
+      <h4>Prepare</h4>
+
+      <p>First the <code>prepare</code> step, which prepares the <code>input_ids</code>, <code>block_tables</code>, <code>cache_lens</code>, and <code>temperature</code> for decode.</p>
+
+      <img class="figure figure-lg figure-spaced" src="figs/prepare_overhead_before.png" alt="prepare step running four separate host-to-device copies" />
+
+      <p>It currently runs four host-to-device (H2D) copies, adding unneccessary overhead. We can concatenate them into one tensor and do one copy, but this would add <code>cat</code> and redundant allocations. Instead, we can create a pinned buffer, allowing the device to access the data directly from the main memory of the host, accelerating transfer and enabling the use of the DMA engine.</p>
+
+      <img class="figure figure-lg figure-spaced" src="figs/prepare_overhead_after.png" alt="prepare step after switching to a pinned buffer" />
+
+      <p>This took off 20 &micro;s.</p>
+
+      <h4>Graph replay</h4>
+
+      <p>We can then simplify the graph replay portion, which contains unnecessary D2D copies.</p>
+
+      <img class="figure figure-lg figure-spaced" src="figs/graph_replay_before.png" alt="Graph replay with redundant device-to-device copies" />
+
+      <p>With the pinned buffer change, we can simplify it to do one H2D copy rather than the five H2D copy we had before.</p>
+
+      <img class="figure figure-lg figure-spaced" src="figs/graph_replay_after.png" alt="Graph replay reduced to a single host-to-device copy" />
+
+      <p>Finally, the Nsight compute report did show that we haven&rsquo;t optimized the sampling kernel. Applying the same techniques as before, we can use FlashInfer kernels, <code>torch.compile</code>, and CUDA Graphs. We can also combine the decode step graph and the sample graph to finally get the following performance:</p>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>TTFT (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>303.31</td><td>53.50</td><td>678.96</td><td>626.39</td><td>534.19</td><td>302.52</td><td>170.05</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>135.83</td><td>32.42</td><td>309.94</td><td>294.54</td><td>241.79</td><td>119.04</td><td>73.13</td></tr>
+            <tr><td>ours &mdash; padding decode</td><td>109.01</td><td>19.79</td><td>303.69</td><td>275.59</td><td>219.46</td><td>98.46</td><td>76.79</td></tr>
+            <tr class="highlight"><td>ours &mdash; serving memcpy</td><td>120.65</td><td>19.45</td><td>308.04</td><td>283.01</td><td>239.74</td><td>115.36</td><td>81.06</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>200.44</td><td>23.35</td><td>321.27</td><td>320.79</td><td>301.58</td><td>190.12</td><td>73.82</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>ITL (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>39.01</td><td>34.63</td><td>71.03</td><td>43.12</td><td>40.91</td><td>38.87</td><td>2.86</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>9.11</td><td>6.16</td><td>28.09</td><td>27.73</td><td>9.76</td><td>8.74</td><td>2.89</td></tr>
+            <tr><td>ours &mdash; padding decode</td><td>7.25</td><td>5.45</td><td>16.39</td><td>8.36</td><td>7.96</td><td>7.26</td><td>0.93</td></tr>
+            <tr class="highlight"><td>ours &mdash; serving memcpy</td><td>7.12</td><td>5.34</td><td>64.95</td><td>7.80</td><td>7.62</td><td>6.87</td><td>4.15</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>5.68</td><td>5.28</td><td>7.74</td><td>7.47</td><td>6.22</td><td>5.49</td><td>0.41</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>Throughput (tok/s)</th><th>avg</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>373.91</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>1,366.42</td></tr>
+            <tr><td>ours &mdash; padding decode</td><td>1,918.97</td></tr>
+            <tr class="highlight"><td>ours &mdash; serving memcpy</td><td>1,977.89</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>2,138.45</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>and our serving overhead has been simplified:</p>
+
+      <img class="figure figure-lg figure-spaced" src="figs/serving_overhead.png" alt="Serving overhead before simplification" />
+      <img class="figure figure-lg figure-spaced" src="figs/serving_overhead_after.png" alt="Serving overhead after simplification" />
+
+      <h3 id="chunked-prefill">Optimization 3: Chunked prefill</h3>
+
+      <p>Currently, we dispatch prefills one at a time as the prefill context length are often different with each request. We can chunk the prefills, breaking down larger prefills into smaller sizes and batch them with the decode. In some runs, we see spikes within the max time for ITL, often caused by a prefill run in the middle of serving sequences in decode. We can also change the scheduling policy to prioritize decode, and if space permits, then schedule the chunked prefills within the same forward pass should reduce ITL.</p>
+
+      <p>We have to make a few changes:</p>
+
+      <p>We used to schedule all prefill or all decode. With chunked prefills, we now have mixed batches. We change the scheduler to fill a token budget rather than prioritizing prefills-only over decode-only steps. We have to pass in some more metadata into the model&rsquo;s forward pass to describe the jagged input. In addition, we update <code>trtllm_batch_context_with_kv_cache</code> to use this metadata, allowing us to run a ragged batch.</p>
+
+      <p>Finally, we have to update our strategy with CUDA Graphs. My implementation was to do graphs for different sets of n decode and m chunked prefill requests, essentially increasing the number of CUDA graphs that we will run. vLLM&rsquo;s approach was to do piecewise CUDA graphs, where the attention and other CUDA Graphs-incompatible operations stay eager. This makes it the most flexible and reduces the number of graphs needed.</p>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>TTFT (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>303.31</td><td>53.50</td><td>678.96</td><td>626.39</td><td>534.19</td><td>302.52</td><td>170.05</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>135.83</td><td>32.42</td><td>309.94</td><td>294.54</td><td>241.79</td><td>119.04</td><td>73.13</td></tr>
+            <tr><td>ours &mdash; padding decode</td><td>109.01</td><td>19.79</td><td>303.69</td><td>275.59</td><td>219.46</td><td>98.46</td><td>76.79</td></tr>
+            <tr><td>ours &mdash; serving memcpy</td><td>120.65</td><td>19.45</td><td>308.04</td><td>283.01</td><td>239.74</td><td>115.36</td><td>81.06</td></tr>
+            <tr class="highlight"><td>ours &mdash; chunked prefill</td><td>44.00</td><td>21.18</td><td>238.99</td><td>216.86</td><td>51.58</td><td>36.74</td><td>34.42</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>200.44</td><td>23.35</td><td>321.27</td><td>320.79</td><td>301.58</td><td>190.12</td><td>73.82</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>ITL (ms)</th><th>avg</th><th>min</th><th>max</th><th>p99</th><th>p90</th><th>p50</th><th>std</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>39.01</td><td>34.63</td><td>71.03</td><td>43.12</td><td>40.91</td><td>38.87</td><td>2.86</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>9.11</td><td>6.16</td><td>28.09</td><td>27.73</td><td>9.76</td><td>8.74</td><td>2.89</td></tr>
+            <tr><td>ours &mdash; padding decode</td><td>7.25</td><td>5.45</td><td>16.39</td><td>8.36</td><td>7.96</td><td>7.26</td><td>0.93</td></tr>
+            <tr><td>ours &mdash; serving memcpy</td><td>7.12</td><td>5.34</td><td>64.95</td><td>7.80</td><td>7.62</td><td>6.87</td><td>4.15</td></tr>
+            <tr class="highlight"><td>ours &mdash; chunked prefill</td><td>6.47</td><td>5.36</td><td>7.49</td><td>6.74</td><td>6.63</td><td>6.50</td><td>0.22</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>5.68</td><td>5.28</td><td>7.74</td><td>7.47</td><td>6.22</td><td>5.49</td><td>0.41</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bench">
+          <thead>
+            <tr><th>Throughput (tok/s)</th><th>avg</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ours &mdash; naive</td><td>373.91</td></tr>
+            <tr><td>ours &mdash; kernel optimizations</td><td>1,366.42</td></tr>
+            <tr><td>ours &mdash; padding decode</td><td>1,918.97</td></tr>
+            <tr><td>ours &mdash; serving memcpy</td><td>1,977.89</td></tr>
+            <tr class="highlight"><td>ours &mdash; chunked prefill</td><td>2,280.46</td></tr>
+            <tr class="baseline"><td>vLLM</td><td>2,138.45</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="version" id="future-work">
+      <h2>Future work</h2>
+
+      <ul>
+        <li>Separate process for <code>ServingEngine</code></li>
+        <li>Async scheduling</li>
+        <li>Ablate chunked prefill sizes</li>
+        <li>Agent workload benchmark</li>
+        <li>Prefix caching</li>
+        <li>Speculative decoding</li>
+      </ul>
+    </section>
+
+    </main>
+  </div>
+  <script>
+    (function () {
+      var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+      var sections = links.map(function (a) {
+        return document.querySelector(a.getAttribute('href'));
+      });
+
+      function setActive() {
+        var pos = window.scrollY + 120;
+        var current = 0;
+        for (var i = 0; i < sections.length; i++) {
+          if (sections[i] && sections[i].offsetTop <= pos) current = i;
+        }
+        links.forEach(function (a) { a.classList.remove('active'); });
+        if (links[current]) links[current].classList.add('active');
+      }
+
+      document.addEventListener('scroll', setActive, { passive: true });
+      window.addEventListener('resize', setActive);
+      setActive();
+    })();
+
+    (function () {
+      var links = document.querySelectorAll('main a[href^="http"]');
+      links.forEach(function (a) {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener');
+      });
+    })();
+  </script>
+</body>
+</html>

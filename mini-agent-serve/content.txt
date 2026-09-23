@@ -1,0 +1,659 @@
+mini-agent-serve
+
+Part 1: Implementing nano-vLLM
+
+The first goal was to get a minimal serving system similar to nano-vLLM working. This includes:
+
+- API endpoints for serving and observability
+- Scheduler
+- KV cache manager
+- Devstral 2 model family
+
+I chose Mistral's Devstral 2 model family for a few reasons:
+
+- Uses GQA, so KV cache implementation is simple
+- Family of model allows us to extend to multi-gpu serving
+- Implemented in BF16 and FP8, allows us to extend to low-precision
+- Optimized for coding agents and relatively new (Dec 2025)
+
+I also just wanted something different from the Qwen family. Devstral shares the same architecture as Ministral 3, so I was able to take the [HuggingFace Transformer's implementation](https://github.com/huggingface/transformers/blob/main/src/transformers/models/ministral3/modeling_ministral3.py) and modify it for our use under `models/devstral2/`. 
+
+The Devstral 2 model was implemented as a child class of `Model`, which enforces Models to support a `generate()` function that outputs a `torch.tensor`. `Devstral2Config` is a child of `ModelConfig` which contains the model hyperparameters. Each additional supported model will need to support its own configs in order to run. I was able to test a blocking and streaming run of the Devstral Small 2 model. 
+
+I moved on to `cache/block_manager.py`, which contains `KVBlockManager`. The initial implementation looked something like this:
+
+```python
+"""
+block_manager.py
+prefix sharing not supported yet
+"""
+from collections import deque
+
+from miniagentserve.engine.sequence import Sequence
+
+class KVBlockManager:
+
+    def __init__(self, num_blocks: int, block_size: int):
+        self.block_size = block_size
+        self.free_block_ids = deque(range(num_blocks))
+
+    def num_blocks(self, num_tokens: int):
+        return (num_tokens + self.block_size - 1) // self.block_size
+
+    def can_allocate(self, seq: Sequence):
+        return len(self.free_block_ids) >= self.num_blocks(len(seq)) - len(seq.block_table)
+
+    def allocate(self, seq: Sequence):
+        while len(seq.block_table) < self.num_blocks(len(seq)):
+            seq.block_table.append(self.free_block_ids.popleft())
+
+    def deallocate(self, seq: Sequence):
+        self.free_block_ids.extend(seq.block_table)
+        seq.block_table.clear()
+        seq.num_cached_tokens = 0
+
+```
+
+Very simple, does not support prefix sharing yet. Its implementation was based on the KV Cache Manager described in the [vLLM paper](https://arxiv.org/pdf/2309.06180). In addition, I added `Sequence`, defined below:
+
+```python
+class Sequence:
+
+    def __init__(self, token_ids: list[int], sampling_params: SamplingParams = SamplingParams()):
+        self.token_ids = token_ids
+        self.num_prompt_tokens = len(token_ids)
+        self.num_cached_tokens = 0          # tokens whose K/V are already in the cache
+        self.block_table: list[int] = []
+        self.temperature = sampling_params.temperature
+        self.max_tokens = sampling_params.max_tokens
+
+    def __len__(self):
+        return len(self.token_ids)
+
+    @property
+    def completion_token_ids(self):
+        return self.token_ids[self.num_prompt_tokens:]
+```
+
+This contains the information and state of a single request as it passes through the serving system.
+
+Next, I implemented the `ModelRunner`, which handles the generation of tokens given a set of requests. The user would provide the runner with a `Model` and `KVBlockManager`. In my initial implementation of Devstral 2, I used `torch.nn.functional.scaled_dot_product_attention` (SDPA). This was changed to use `torch.nn.attention.flex_attention` to support paged KV caches. I initially implemented `ModelRunner` to support the looped generation and streaming, but ran into issues organizing each system's responsibility when I moved on to the next part, so I simplified `ModelRunner` to handle just a generation step for `Model` given a batch of requests. It runs a `prepare` prior to the model's forward call, setting the inputs and metadata for the KV cache that then gets passed into the model's forward call. In this form, `ModelRunner` remains mainly as a simple wrapper around `Model.request()`, but we will extend this later to handle P/D disaggregation and multi-gpu support.
+
+The final part to implement is the `ServingEngine`. This takes in user requests, stores them into a queue that then handles routing to the dispatcher. The initial implementation goes as follows:
+
+- `ServingEngine` starts as soon as server start running
+- User sends a request with a prompt
+- Request is added to`ServingEngine` waiting queue
+- On the next model step, the scheduler will schedule a single prefill (requests waiting), otherwise, schedule batched decode step
+- Run inference step with `ModelRunner`
+- Check for `EOS` token and return finished sequence requests
+
+This gives us a very naive implementation for the `ServingEngine`. Here's the file below:
+
+```python
+"""
+serving_engine.py
+"""
+import os
+import time
+from typing import Callable
+from collections import deque
+
+from tokenizers import Tokenizer
+
+from miniagentserve.engine.model_runner import ModelRunner
+from miniagentserve.engine.block_manager import KVBlockManager
+from miniagentserve.engine.sequence import SamplingParams, Sequence
+from miniagentserve.models.utils import _resolve_checkpoint_dir
+
+class ServingEngine:
+
+    def __init__(self, path: str, num_blocks: int = 4096, block_size: int = 16, max_num_seqs: int = 64):
+        self.model_runner = ModelRunner(path, num_blocks, block_size)
+        self.tokenizer = Tokenizer.from_file(os.path.join(_resolve_checkpoint_dir(path), "tokenizer.json"))
+        self.max_num_seqs = max_num_seqs
+        self.block_manager = KVBlockManager(num_blocks, block_size)
+        self.waiting: deque[Sequence] = deque()
+        self.running: deque[Sequence] = deque()
+
+    def run(self):
+        while True:
+            if self.has_no_work():
+                time.sleep(0.001)
+                continue
+            next_tokens = self.step()
+            for seq in next_tokens:
+                seq.on_finish(self.tokenizer.decode(seq.completion_token_ids))
+
+    def add_request(self, prompt: str, sampling_params: SamplingParams = SamplingParams(), on_finish: Callable[[str], None] | None = None):
+        bos_token_id = self.model_runner.model.config.bos_token_id
+        prompt = [bos_token_id] + self.tokenizer.encode(prompt).ids
+        seq = Sequence(prompt, sampling_params, on_finish)
+        self.waiting.append(seq)
+        return seq
+
+    def preempt(self, seq: Sequence):
+        self.block_manager.deallocate(seq)
+        self.waiting.appendleft(seq)
+
+    def schedule(self) -> list[Sequence]:
+        if self.waiting and len(self.running) < self.max_num_seqs:
+            seq = self.waiting[0]
+            if self.block_manager.can_allocate(seq):
+                self.waiting.popleft()
+                self.block_manager.allocate(seq)
+                self.running.append(seq)
+                return [seq]
+
+        scheduled = []
+        while self.running:
+            seq = self.running.popleft()
+            while not self.block_manager.can_allocate(seq):
+                if self.running:
+                    self.preempt(self.running.pop())
+                else:
+                    self.preempt(seq)
+                    break
+            else:
+                self.block_manager.allocate(seq)
+                scheduled.append(seq)
+        self.running.extend(scheduled)
+        return scheduled
+
+    def step(self) -> list[Sequence]:
+        seqs = self.schedule()
+        token_ids = self.model_runner.run(seqs)
+        eos_token_id = self.model_runner.model.config.eos_token_id
+        finished = []
+        for seq, token_id in zip(seqs, token_ids):
+            seq.num_cached_tokens = len(seq)
+            seq.token_ids.append(token_id)
+            if token_id == eos_token_id or len(seq.completion_token_ids) == seq.max_tokens:
+                self.running.remove(seq)
+                self.block_manager.deallocate(seq)
+                finished.append(seq)
+        return finished
+
+    def has_no_work(self):
+        return not self.waiting and not self.running
+```
+
+Lots of optimizations that can be done, especially with how requests are scheduled. Prefills are scheduled one at a time opportunistically and decodes are batched together. But this gives us a working serving system!
+
+I added a simple endpoint:
+
+```python
+@app.post("/generate")
+async def generate(req: Request):
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
+    engine.add_request(req.prompt, req, lambda text: loop.call_soon_threadsafe(future.set_result, text))
+    return {"text": await future}
+```
+
+I tested correctness, then made the enabled the endpoint to do streaming and added a simple benchmark with Claude:
+
+[Insert mini-agent-serve-demo-1.mp4]
+
+It works!
+
+I also had Claude to add a lightweight observability stack that measures TPOT (ms/token), TTFT (ms), and E2E (ms) for every request and output tokens/s, GPU utilization, KV-cache utilization, and queueing latency monitoring of the engine.
+
+## Optimizations
+
+The benchmark used comes from [AIPerf](https://developer.nvidia.com/blog/benchmarking-llm-inference-at-scale-with-aiperf/):
+
+- Prompts: Synthetic prompts averaging 512 tokens
+- Output: Limit 128 tokens
+- 5 warmup requests
+- 200 benchmark requests
+- 16 concurrent requests
+
+The benchmark keeps 16 requests in flight until 200 total requests are complete. AIPerf gives us many metrics, but we are focusing on:
+
+- Time to First Token (TTFT)
+- Inter-Token Latency (ITL)
+- Output Token Throughput 
+
+Running the benchmark gives us:
+
+TTFT (ms)	| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+--- 	| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+naive 	| 303.31 │ 53.50 │ 678.96 │ 626.39 │ 534.19 │ 302.52 │ 170.05
+vLLM 	| 200.44 │ 23.35 │ 321.27 │ 320.79 │ 301.58 │ 190.12 │ 73.82
+
+
+ITL  (ms)	| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+--- 	| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+naive 	| 39.01 │    34.63 │    71.03 │    43.12 │    40.91 │    38.87 │   2.86
+vLLM 	|  5.68 │   5.28 │     7.74 │     7.47 │     6.22 │   5.49 │  0.41
+
+Throughput (tok/s)	| avg 	 
+--- 		| --- 	 
+naive 		| 373.91
+vLLM 		| 2,138.45
+
+Very slow! Before going into the serving system optimizations, let's look at the model performance. Using `vllm bench latency`, we can measure vllm's performance at the model level. We can measure prefill latency with input length of 512 tokens and max output length of 1. Then we can measure decode performance with input length of 512 tokens, max output length of n, and subtract the full latency with the prefill latency to get decode performance for the n tokens. Doing this gives us the following table:
+
+### Model Performance Optimizations
+
+mini:
+
+prefill  batch=1   input_len=512   latency=   35.48ms     14431.5 tok/s
+prefill  batch=16  input_len=512   latency=  316.85ms     25854.5 tok/s
+decode   batch=1   input_len=512   latency=   43.36ms        23.1 tok/s
+decode   batch=16  input_len=512   latency=   44.93ms       356.1 tok/s
+
+vLLM:
+
+prefill  batch=1   input_len=512   latency=   48.02ms     10662.7 tok/s  
+prefill  batch=16  input_len=512   latency=  192.31ms     42597.3 tok/s  
+decode   batch=1   input_len=512   latency=    5.35ms       186.9 tok/s  
+decode   batch=16  input_len=512   latency=    6.30ms      2538.9 tok/s 
+
+To see the impact of [CUDA Graphs](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html) and `torch.compile`, vLLM allows us to disable both.
+
+
+vLLM w/o CUDA Graph
+
+prefill  batch=1   input_len=512   latency=   55.33ms      9253.4 tok/s  
+prefill  batch=16  input_len=512   latency=  171.97ms     47636.7 tok/s  
+decode   batch=1   input_len=512   latency=   48.06ms        20.8 tok/s  
+decode   batch=16  input_len=512   latency=   47.91ms       334.0 tok/s 
+
+vLLM w/o CUDA Graph + w/o `torch.compile`
+
+prefill  batch=1   input_len=512   latency=   69.21ms      7398.1 tok/s  
+prefill  batch=16  input_len=512   latency=  394.68ms     20756.1 tok/s  
+decode   batch=1   input_len=512   latency=   56.10ms        17.8 tok/s  
+decode   batch=16  input_len=512   latency=   64.94ms       246.4 tok/s  
+
+This looks closer to our model's performance!
+
+#### Optimization 1: CUDA Graphs
+
+CUDA graphs allows us to remove the overhead of kernel launch given a known sequence of kernels. This is especially useful when we run a series of kernels that are latency bound, such as small-M GEMMs, found often in decode regimes. We have to apply this to a set of known kernels, so we need to know the shape of each operation ahead of time. The M size is often the product of our batch size and the number of tokens we are processing. For decode, this is equal to our batch size. We can support a set of batch sizes and construct a graph for each. But for prefill, there could be an arbitrary number of tokens. We will ignore the prefill case as there isn't a common prefill shape and CUDA graphs generally help improve latency-bound kernels, while prefill mainly use kernels that are compute-bound.
+	
+We can create CUDA graphs easily [in PyTorch](https://docs.nvidia.com/dl-cuda-graph/latest/), so the following method was added to `ModelRunner`:
+
+```python
+    @torch.inference_mode()
+    def compile_graph(self, fixed_m: list[int]):
+        pool = torch.cuda.graph_pool_handle()
+        side = torch.cuda.Stream()
+        self.graphs: dict[int, torch.cuda.CUDAGraph] = dict()
+        self.graph_input_buffers: dict[int, ModelRunnerGraphInputs] = dict()
+        self.graph_output_buffers: dict[int, ModelRunnerGraphOutputs] = dict()
+        for m in fixed_m:
+            inputs = ModelRunnerGraphInputs.alloc(m, self.num_blocks, self.device)
+            self.graph_input_buffers[m] = inputs
+
+            side.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(side):
+                for _ in range(3):
+                    self.forward(inputs)
+            torch.cuda.current_stream().wait_stream(side)
+
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g, pool=pool):
+                self.graph_output_buffers[m] = self.forward(inputs)
+            self.graphs[m] = g
+```
+
+Note that even though each compiled graph has its own unique buffers, it shares the same address for the KV cache. We get the following performance:
+
+prefill  batch=1   input_len=512   latency=   29.12ms     17584.3 tok/s  
+prefill  batch=16  input_len=512   latency=  308.86ms     26523.5 tok/s  
+decode   batch=1   input_len=512   latency=   12.66ms        79.0 tok/s  
+decode   batch=16  input_len=512   latency=   14.41ms      1110.5 tok/s  
+
+The decode performance improved from ~45 ms to 12 ms!
+
+#### Optimization 2: Flash Attention
+
+Comparing performance between `torch.compile(flex_attention)`, FlashInfer, and TensorRT-LLM's implemenation, we get:
+
+mode     batch    seq  flashinfer ms  trtllm ms   flex ms    fi err   trt err
+prefill      1    512         0.0286     0.0232    0.0209    0.0039    0.0039
+prefill      1   2048         0.0990     0.0645    0.1494    0.0039    0.0039
+prefill      1   8192         0.6181     0.5155    1.4957    0.0078    0.0078
+prefill     16    512         0.1445     0.0851    0.2307    0.0039    0.0039
+prefill     16   2048         0.9607     0.6182    1.8212    0.0078    0.0078
+prefill     16   8192         9.2658     7.5545   21.4587    0.0078    0.0078
+decode       1    512         0.0137     0.0122    0.0551    0.0020    0.0020
+decode       1   2048         0.0160     0.0127    0.0920    0.0010    0.0005
+decode       1   8192         0.0236     0.0205    0.3219    0.0003    0.0002
+decode      16    512         0.0235     0.0166    0.0665    0.0039    0.0020
+decode      16   2048         0.0440     0.0357    0.1985    0.0010    0.0010
+decode      16   8192         0.1099     0.1001    0.7290    0.0005    0.0005
+
+By replacing the attention kernel with TensorRT-LLM's implementation, the model's performance is now:
+
+mini:
+
+prefill  batch=1   input_len=512   latency=   27.00ms     18966.3 tok/s
+prefill  batch=16  input_len=512   latency=  300.75ms     27239.0 tok/s
+decode   batch=1   input_len=512   latency=   11.58ms        86.4 tok/s
+decode   batch=16  input_len=512   latency=   13.44ms      1190.8 tok/s
+
+
+####  Optimization 3: Optimized GEMM + Kernel Fusion
+
+We currently use `torch._scaled_mm`, which calls cuBLAS in the backend. I considered using autotuned FlashInfer FP8 GEMM but didn't see any improvement.
+
+--- mini (`torch._scaled_mm`) ---
+
+prefill  batch=1   input_len=512   latency=   26.74ms     19149.1 tok/s  
+prefill  batch=16  input_len=512   latency=  299.72ms     27332.2 tok/s  
+decode   batch=1   input_len=512   latency=   13.13ms        76.1 tok/s  
+decode   batch=16  input_len=512   latency=   14.94ms      1071.0 tok/s  
+
+--- mini (FlashInfer GEMM autotuned) ---
+
+prefill  batch=1   input_len=512   latency=   26.77ms     19123.8 tok/s
+prefill  batch=16  input_len=512   latency=  300.06ms     27300.9 tok/s
+decode   batch=1   input_len=512   latency=   13.15ms        76.0 tok/s
+decode   batch=16  input_len=512   latency=   14.99ms      1067.1 tok/s
+
+##### `silu_and_mul`
+
+FlashInfer does offer many other kernels. One such kernel is the [`flashinfer.activation.silu_and_mul`](https://docs.flashinfer.ai/generated/flashinfer.activation.silu_and_mul.html), which allows us to fuse operations within our MLP. 
+
+Previous we had
+
+```python
+class Devstral2MLP(nn.Module):
+    def __init__(self, config: Devstral2Config):
+        super().__init__()
+        self.gate_proj = FP8Linear(config.hidden_size, config.intermediate_size)
+        self.up_proj = FP8Linear(config.hidden_size, config.intermediate_size)
+        self.down_proj = FP8Linear(config.intermediate_size, config.hidden_size)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
+```
+
+which becomes
+
+```python
+class Devstral2MLP(nn.Module):
+    def __init__(self, config: Devstral2Config):
+        super().__init__()
+        self.gate_up_proj = FP8Linear(config.hidden_size, 2 * config.intermediate_size)
+        self.down_proj = FP8Linear(config.intermediate_size, config.hidden_size)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.down_proj(silu_and_mul(self.gate_up_proj(x), enable_pdl=True))
+```
+
+prefill  batch=1   input_len=512   latency=   24.75ms     20684.4 tok/s  
+prefill  batch=16  input_len=512   latency=  285.80ms     28663.3 tok/s  
+decode   batch=1   input_len=512   latency=   12.50ms        80.0 tok/s  
+decode   batch=16  input_len=512   latency=   14.16ms      1130.2 tok/s  
+
+##### fused_add_rmsnorm_quant
+
+We can also replace our `Devstral2RMSNorm` layer with `fused_add_rmsnorm_quant`, combining the residual addition operation that currently sits in the decoder layer. We get the following improvement:
+
+prefill  batch=1   input_len=512   latency=   18.14ms     28229.3 tok/s 
+prefill  batch=16  input_len=512   latency=  224.42ms     36503.5 tok/s 
+decode   batch=1   input_len=512   latency=    9.07ms       110.2 tok/s  
+decode   batch=16  input_len=512   latency=    9.53ms      1678.6 tok/s  
+
+##### apply_rope_with_cos_sin_cache_inplace
+
+prefill  batch=1   input_len=512   latency=   16.55ms     30935.5 tok/s
+prefill  batch=16  input_len=512   latency=  208.16ms     39353.7 tok/s
+decode   batch=1   input_len=512   latency=    8.06ms       124.1 tok/s
+decode   batch=16  input_len=512   latency=    8.28ms      1932.3 tok/s
+
+##### append_paged_kv_cache
+
+In the attention module, rather than use two `index_copy_`, we can call `append_paged_kv_cache`.
+
+prefill  batch=1   input_len=512   latency=   16.48ms     31074.2 tok/s
+prefill  batch=16  input_len=512   latency=  207.99ms     39387.2 tok/s
+decode   batch=1   input_len=512   latency=    7.32ms       136.7 tok/s
+decode   batch=16  input_len=512   latency=    7.47ms      2141.0 tok/s
+
+#### `torch.compile`
+
+We then add run `torch.compile` to fuse any of the remaining operations. We have to add a warmup pass before compiling as FlashInfer relies on kernel compilation and loading. 
+
+prefill  batch=1   input_len=512   latency=   36.45ms     14046.2 tok/s 
+prefill  batch=16  input_len=512   latency=  169.40ms     48358.9 tok/s 
+decode   batch=1   input_len=512   latency=    5.78ms       173.0 tok/s 
+decode   batch=16  input_len=512   latency=    5.85ms      2733.2 tok/s 
+
+Our prefill batch size 1 performance got worse. A few [GitHub](https://github.com/pytorch/pytorch/issues/179697) [issues](https://github.com/ScalingIntelligence/KernelBench/issues/68) points to the issue that `torch.compile` with the `dynamic` flag set to `True` adds CPU overhead. This in conjunction with prefill not using CUDA Graphs results in lower performance for prefill shapes with low batch sizes. Doing a sweep of different batch sizes for prefill comparing eager mode with `torch.compile`, we find the cross over point occuring at batch size 4. Going forward, we select the `torch.compile`-ed model for decode and prefill with batch sizes above 4, otherwise we choose eager mode. We now get
+
+prefill  batch=1   input_len=512   latency=   16.15ms     31708.9 tok/s
+prefill  batch=16  input_len=512   latency=  170.42ms     48069.7 tok/s
+decode   batch=1   input_len=512   latency=    6.08ms       164.5 tok/s
+decode   batch=16  input_len=512   latency=    6.19ms      2583.0 tok/s
+
+Running on our serving benchmark, we now get
+
+TTFT (ms)					| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+--- 						| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+ours - naive 				| 303.31 │ 53.50 │ 678.96 │ 626.39 │ 534.19 │ 302.52 │ 170.05
+ours - kernel optimizations | 135.83 │ 32.42 │ 309.94 │ 294.54 │ 241.79 │ 119.04 │ 73.13
+vLLM 						| 200.44 │ 23.35 │ 321.27 │ 320.79 │ 301.58 │ 190.12 │ 73.82
+
+
+ITL  (ms)					| avg 	| min   	| max 	   | p99  	  | p90  	 | p50 	 	| std 
+--- 						| --- 	| --- 	 	| --- 	   | ---      | --- 	 | --- 	 	| --- 
+ours - naive 				| 39.01 │    34.63 	│    71.03 │    43.12 │    40.91 │    38.87 │ 2.86
+ours - kernel optimizations |  9.11 │    6.16  	│    28.09 │    27.73 │     9.76 │     8.74 │ 2.89
+vLLM 						|  5.68 │    5.28  	│     7.74 │     7.47 │     6.22 │     5.49 │ 0.41
+
+Throughput (tok/s)			| avg 	 
+--- 						| --- 	 
+ours - naive 				| 373.91
+ours - kernel optimizations | 1,366.42
+vLLM 						| 2,138.45
+
+### Serving Optimizations:
+
+
+#### Optimization 1: Padding Decode
+
+The first observation we see is that despite our model performing with similar performance as vLLM's implementation, we have a high p90+ value for ITL. The simplest hypothesis is that on some inference steps, our decode batch sizes does not match the compiled CUDA graphs set we have. Printing out shows the occasional batch size 15 and 5, followed by it declining by one at the tail of the benchmark as we don't send anymore requests. 
+
+The simplest solution is to pad the decode to the nearest batch size with a supported CUDA Graph. Do this results in the following
+
+	TTFT (ms)					| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+	--- 						| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+	ours - naive 				| 303.31 │ 53.50 │ 678.96 │ 626.39 │ 534.19 │ 302.52 │ 170.05
+	ours - kernel optimizations | 135.83 │ 32.42 │ 309.94 │ 294.54 │ 241.79 │ 119.04 │ 73.13
+	ours - padding decode		| 109.01 │ 19.79 │ 303.69 │ 275.59 │ 219.46 │ 98.46  │ 76.79
+	vLLM 						| 200.44 │ 23.35 │ 321.27 │ 320.79 │ 301.58 │ 190.12 │ 73.82
+
+
+	ITL  (ms)					| avg 	| min   	| max 	   | p99  	  | p90  	 | p50 	 	| std 
+	--- 						| --- 	| --- 	 	| --- 	   | ---      | --- 	 | --- 	 	| --- 
+	ours - naive 				| 39.01 │    34.63 	│    71.03 │    43.12 │    40.91 │    38.87 │ 2.86
+	ours - kernel optimizations |  9.11 │    6.16  	│    28.09 │    27.73 │     9.76 │     8.74 │ 2.89
+	ours - padding decode 		|  7.25 │    5.45   │    16.39 │     8.36 │     7.96 │     7.26 │ 0.93
+	vLLM 						|  5.68 │    5.28  	│     7.74 │     7.47 │     6.22 │     5.49 │ 0.41
+
+	Throughput (tok/s)			| avg 	 
+	--- 						| --- 	 
+	ours - naive 				| 373.91
+	ours - kernel optimizations | 1,366.42
+	ours - padding decode		| 1,918.97
+	vLLM 						| 2,138.45
+
+#### Adding NVTX
+
+[Insert decode_cuda_stream.png]
+
+The large `cudaStreamSynchronize` is caused a dependency that requires the CPU to wait on the GPU. In our case, this is the `self.model_runner.run(seqs).tolist()` which runs the forward pass of our sequence and converts the GPU tensor into a CPU list with `tolist()`. This is unavoidable as we have to return the next token to the user. 
+
+However, the decode step, labeled as `graph_replay m=1 ...` and the sampling step, labeled as `Mode...`, are separated by a sync, leading to an unneccessary bubble. The sync was caused by a host to device copy
+
+Essentially, we had the following:
+
+```
+loop until EOS:
+	dispatch decode
+	CPU sync 			// waits until stream is fully empty
+	dispatch sample		// launch overhead is visible
+```
+
+which was changed to
+
+```
+loop until EOS:
+	CPU sync 			// waits until stream is fully empty
+	dispatch decode
+	dispatch sample		// sample kernel is queued after decode, launch overhead is hidden
+```
+
+The second version allows us to hide the launch overhead of the sample. Now our Nsight Compute looks like this:
+
+[Insert decode_remove_sync.png]
+
+Notice step time reduced from 6.1 ms to 5.9 ms! We can see the serving overhead at the beginning portion of each decode step.
+
+#### Optimization 2: Simplifying Overhead
+
+[Insert serving_overhead.png]
+
+Let's look at each part one-by-one. 
+
+##### Prepare
+
+First the `prepare` step, which prepares the `input_ids`, `block_tables`, `cache_lens`, and `temperature` for decode. 
+
+[prepare_overhead_before.png]
+
+It currently runs four host-to-device (H2D) copies, adding unneccessary overhead. We can concatenate them into one tensor and do one copy, but this would add `cat` and redundant allocations. Instead, we can create a pinned buffer, allowing the device to access the data directly from the main memory of the host, accelerating transfer and enabling the use of the DMA engine.
+
+[prepare_overhead_after.png]
+
+This took off 20 us. 
+
+##### Graph Replay
+
+We can then simplify the graph replay portion, which contains unnecessary D2D copies. 
+
+[graph_replay_before.png]
+
+With the pinned buffer change, we can simplify it to do one H2D copy rather than the five H2D copy we had before. 
+
+[graph_replay_after.png]
+
+Finally, the Nsight compute report did show that we haven't optimized the sampling kernel. Applying the same techniques as before, we can use FlashInfer kernels, `torch.compile`, and CUDA Graphs. We can also combine the decode step graph and the sample graph to finally get the following performance:
+
+	TTFT (ms)					| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+	--- 						| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+	ours - naive 				| 303.31 │ 53.50 │ 678.96 │ 626.39 │ 534.19 │ 302.52 │ 170.05
+	ours - kernel optimizations | 135.83 │ 32.42 │ 309.94 │ 294.54 │ 241.79 │ 119.04 │ 73.13
+	ours - padding decode		| 109.01 │ 19.79 │ 303.69 │ 275.59 │ 219.46 │ 98.46  │ 76.79
+	ours - serving memcpy		| 120.65 │ 19.45 │ 308.04 │ 283.01 │ 239.74 │ 115.36 │ 81.06
+	vLLM 						| 200.44 │ 23.35 │ 321.27 │ 320.79 │ 301.58 │ 190.12 │ 73.82
+
+
+	ITL  (ms)					| avg 	| min   	| max 	   | p99  	  | p90  	 | p50 	 	| std 
+	--- 						| --- 	| --- 	 	| --- 	   | ---      | --- 	 | --- 	 	| --- 
+	ours - naive 				| 39.01 │    34.63 	│    71.03 │    43.12 │    40.91 │    38.87 │ 2.86
+	ours - kernel optimizations |  9.11 │    6.16  	│    28.09 │    27.73 │     9.76 │     8.74 │ 2.89
+	ours - padding decode 		|  7.25 │    5.45   │    16.39 │     8.36 │     7.96 │     7.26 │ 0.93
+	ours - serving memcpy		|  7.12 │    5.34 	│    64.95 │     7.80 │     7.62 │     6.87 │ 4.15
+	vLLM 						|  5.68 │    5.28  	│     7.74 │     7.47 │     6.22 │     5.49 │ 0.41
+
+	Throughput (tok/s)			| avg 	 
+	--- 						| --- 	 
+	ours - naive 				| 373.91
+	ours - kernel optimizations | 1,366.42
+	ours - padding decode		| 1,918.97
+	ours - serving memcpy		| 1,977.89
+	vLLM 						| 2,138.45
+	
+and our serving overhead has been simplified:
+
+[serving_overhead.png]
+[serving_overhead_after.png]
+
+### Optimization 3: Chunked Prefill
+
+Currently, we dispatch prefills one at a time as the prefill context length are often different with each request. We can chunk the prefills, breaking down larger prefills into smaller sizes and batch them with the decode. In some runs, we see spikes within the max time for ITL, often caused by a prefill run in the middle of serving sequences in decode. We can also change the scheduling policy to prioritize decode, and if space permits, then schedule the chunked prefills within the same forward pass should reduce ITL.
+
+We have to make a few changes:
+
+We used to schedule all prefill or all decode. With chunked prefills, we now have mixed batches. We change the scheduler to fill a token budget rather than prioritizing prefills-only over decode-only steps. We have to pass in some more metadata into the model's forward pass to describe the jagged input. In addition, we update `trtllm_batch_context_with_kv_cache` to use this metadata, allowing us to run a ragged batch.
+
+Finally, we have to update our strategy with CUDA Graphs. My implementation was to do graphs for different sets of n decode and m chunked prefill requests, essentially increasing the number of CUDA graphs that we will run. vLLM's approach was to do piecewise CUDA graphs, where the attention and other CUDA Graphs-incompatible operations stay eager. This makes it the most flexible and reduces the number of graphs needed. 
+
+	TTFT (ms)					| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+	--- 						| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+	ours - naive 				| 303.31 │ 53.50 │ 678.96 │ 626.39 │ 534.19 │ 302.52 │ 170.05
+	ours - kernel optimizations | 135.83 │ 32.42 │ 309.94 │ 294.54 │ 241.79 │ 119.04 │ 73.13
+	ours - padding decode		| 109.01 │ 19.79 │ 303.69 │ 275.59 │ 219.46 │ 98.46  │ 76.79
+	ours - serving memcpy		| 120.65 │ 19.45 │ 308.04 │ 283.01 │ 239.74 │ 115.36 │ 81.06
+	ours - chunked prefill		|  44.00 │ 21.18 │ 238.99 │ 216.86 │  51.58 │  36.74 │ 34.42
+	vLLM 						| 200.44 │ 23.35 │ 321.27 │ 320.79 │ 301.58 │ 190.12 │ 73.82
+
+
+	ITL  (ms)					| avg 	| min   	| max 	   | p99  	  | p90  	 | p50 	 	| std 
+	--- 						| --- 	| --- 	 	| --- 	   | ---      | --- 	 | --- 	 	| --- 
+	ours - naive 				| 39.01 │   34.63 	│    71.03 │    43.12 │    40.91 │    38.87 │ 2.86
+	ours - kernel optimizations |  9.11 │    6.16  	│    28.09 │    27.73 │     9.76 │     8.74 │ 2.89
+	ours - padding decode 		|  7.25 │    5.45   │    16.39 │     8.36 │     7.96 │     7.26 │ 0.93
+	ours - serving memcpy		|  7.12 │    5.34 	│    64.95 │     7.80 │     7.62 │     6.87 │ 4.15
+	ours - chunked prefill 		|  6.47 │    5.36   │     7.49 │     6.74 │     6.63 │     6.50 │ 0.22 
+	vLLM 						|  5.68 │    5.28  	│     7.74 │     7.47 │     6.22 │     5.49 │ 0.41
+
+	Throughput (tok/s)			| avg 	 
+	--- 						| --- 	 
+	ours - naive 				| 373.91
+	ours - kernel optimizations | 1,366.42
+	ours - padding decode		| 1,918.97
+	ours - serving memcpy		| 1,977.89
+	ours - chunked prefill		| 2,280.46
+	vLLM 						| 2,138.45
+	
+	
+TODO:
+
+- Separate process for `ServingEngine`
+- Async scheduling
+- Ablate chunked prefill sizes
+
+- Agent workload benchmark
+- Prefix caching
+- Speculative decoding
+
+	
+---------------------------------------------------------------------------------------------------------
+
+
+Launch the servers (one GPU each, different ports):
+# ours
+CUDA_VISIBLE_DEVICES=3 uvicorn miniagentserve.server.api:app --port 8000
+
+# vLLM baseline
+CUDA_VISIBLE_DEVICES=3 vllm serve mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --tensor-parallel-size 1 --max-model-len 32768 --port 8001 \
+  --tool-call-parser mistral --enable-auto-tool-choice
+
+source ~/mini-agent-serve/venv/bin/activate
+
+mini-agent-serve (port 8000):
+aiperf profile --model mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --tokenizer mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --url http://localhost:8000 --endpoint-type responses --streaming \
+  --synthetic-input-tokens-mean 512 --output-tokens-mean 128 \
+  --concurrency 16 --request-count 200 --warmup-request-count 5 \
+  --artifact-dir artifacts/miniagentserve/v4/ --random-seed 42
+
+vLLM (port 8001) — same flags, only the URL and artifact dir change:
+aiperf profile --model mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --tokenizer mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --url http://localhost:8001 --endpoint-type responses --streaming \
+  --synthetic-input-tokens-mean 512 --output-tokens-mean 128 \
+  --concurrency 16 --request-count 200 --warmup-request-count 5 \
+  --artifact-dir artifacts/vllm/ --random-seed 42
+
+
