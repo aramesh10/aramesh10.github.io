@@ -1,0 +1,34 @@
+aiperf profile --model mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --tokenizer mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --url http://localhost:8000 --endpoint-type responses --streaming \
+  --synthetic-input-tokens-mean 512 --output-tokens-mean 128 \
+  --concurrency 16 --request-count 200 --warmup-request-count 5 \
+  --artifact-dir artifacts/miniagentserve/prefill_chunk_1k/ --random-seed 42
+  
+  
+prefill Chunk 64
+
+│              Time to First Token (ms) │   321.79 │  62.39 │ 1,040.55 │   896.99 │   336.52 │   301.84 │ 106.46 │
+│              Inter Token Latency (ms) │     6.90 │   5.56 │     7.36 │     7.28 │     7.06 │     6.92 │   0.23 │
+│  Output Token Throughput (tokens/sec) │ 1,652.61 │    N/A │      N/A │      N/A │      N/A │      N/A │    N/A │
+  
+Prefill Chunk 128
+
+┃                                       Metric ┃      avg ┃    min ┃      max ┃      p99 ┃    p90 ┃    p50 ┃   std ┃
+│                    Time to First Token (ms) │    67.12 │  39.68 │   536.47 │   469.98 │ 100.63 │  43.10 │  79.00 │
+│                    Inter Token Latency (ms) │     6.79 │   5.73 │     7.44 │     7.21 │   6.95 │   6.79 │   0.22 │
+│        Output Token Throughput (tokens/sec) │ 2,124.50 │    N/A │      N/A │      N/A │    N/A │    N/A │    N/A │
+
+Prefill Chunk 256
+
+┃                                       Metric ┃      avg ┃    min ┃      max ┃      p99 ┃    p90 ┃    p50 ┃   std ┃
+│                     Time to First Token (ms) │    45.74 │  27.21 │   324.22 │   288.55 │  43.60 │  33.73 │ 47.00 │
+│                     Inter Token Latency (ms) │     6.62 │   5.50 │     7.32 │     7.14 │   6.96 │   6.63 │  0.26 │
+│         Output Token Throughput (tokens/sec) │ 2,218.23 │    N/A │      N/A │      N/A │    N/A │    N/A │   N/A │
+
+Prefill Chunk 512
+
+┃                                       Metric ┃      avg ┃    min ┃      max ┃      p99 ┃    p90 ┃    p50 ┃   std ┃
+│                   Time to First Token (ms) │    43.91 │  22.53 │   229.74 │   204.02 │  51.53 │  37.50 │ 31.45 │
+│                   Inter Token Latency (ms) │     6.62 │   5.43 │     7.41 │     6.95 │   6.84 │   6.64 │  0.24 │
+│       Output Token Throughput (tokens/sec) │ 2,230.26 │    N/A │      N/A │      N/A │    N/A │    N/A │   N/A │

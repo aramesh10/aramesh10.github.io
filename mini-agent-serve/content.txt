@@ -1,6 +1,6 @@
 mini-agent-serve
 
-Part 1: Implementing nano-vLLM
+# Part 1: Implementing nano-vLLM
 
 The first goal was to get a minimal serving system similar to nano-vLLM working. This includes:
 
@@ -614,12 +614,60 @@ Finally, we have to update our strategy with CUDA Graphs. My implementation was 
 	ours - chunked prefill		| 2,280.46
 	vLLM 						| 2,138.45
 	
-	
-TODO:
+ 
+### Optimization 4: Async Scheduling
 
-- Separate process for `ServingEngine`
-- Async scheduling
-- Ablate chunked prefill sizes
+[sync_scheduling.png]
+caption: Kernel start indicated by green bar. Notice the bubble between kernels.
+
+One more optimization we can do is to schedule the N+1 set of sequence while the Nth set is running. This allows us to overlap the CPU overhead with the GPU forward, removing bubbles between decode steps.
+
+[async_scheduling.png]
+caption: Kernel start indicated by green bar. Bubbles are gone.
+
+
+	TTFT (ms)					| avg 	 | min   | max 	  | p99    | p90 	| p50 	 | std 
+	--- 						| --- 	 | --- 	 | --- 	  | ---    | --- 	| --- 	 | --- 
+	ours - naive 				| 303.31 │ 53.50 │ 678.96 │ 626.39 │ 534.19 │ 302.52 │ 170.05
+	ours - kernel optimizations | 135.83 │ 32.42 │ 309.94 │ 294.54 │ 241.79 │ 119.04 │  73.13
+	ours - padding decode		| 109.01 │ 19.79 │ 303.69 │ 275.59 │ 219.46 │  98.46 │  76.79
+	ours - serving memcpy		| 120.65 │ 19.45 │ 308.04 │ 283.01 │ 239.74 │ 115.36 │  81.06
+	ours - chunked prefill		|  44.00 │ 21.18 │ 238.99 │ 216.86 │  51.58 │  36.74 │  34.42
+	ours - async schedule		|  53.55 │ 25.37 │ 228.95 │ 207.18 │  62.40 │  49.39 │  30.48
+	vLLM 						| 200.44 │ 23.35 │ 321.27 │ 320.79 │ 301.58 │ 190.12 │  73.82
+
+
+	ITL  (ms)					| avg 	| min   	| max 	   | p99  	  | p90  	 | p50 	 	| std 
+	--- 						| --- 	| --- 	 	| --- 	   | ---      | --- 	 | --- 	 	| --- 
+	ours - naive 				| 39.01 │   34.63 	│    71.03 │    43.12 │    40.91 │    38.87 │ 2.86
+	ours - kernel optimizations |  9.11 │    6.16  	│    28.09 │    27.73 │     9.76 │     8.74 │ 2.89
+	ours - padding decode 		|  7.25 │    5.45   │    16.39 │     8.36 │     7.96 │     7.26 │ 0.93
+	ours - serving memcpy		|  7.12 │    5.34 	│    64.95 │     7.80 │     7.62 │     6.87 │ 4.15
+	ours - chunked prefill 		|  6.47 │    5.36   │     7.49 │     6.74 │     6.63 │     6.50 │ 0.22
+	ours - async schedule		|  6.12 │    5.28   │     7.01 │     6.32 │     6.25 │     6.13 │ 0.16
+	vLLM 						|  5.68 │    5.28  	│     7.74 │     7.47 │     6.22 │     5.49 │ 0.41
+
+	Throughput (tok/s)			| avg 	 
+	--- 						| --- 	 
+	ours - naive 				|   373.91
+	ours - kernel optimizations | 1,366.42
+	ours - padding decode		| 1,918.97
+	ours - serving memcpy		| 1,977.89
+	ours - chunked prefill		| 2,280.46
+	ours - async schedule		| 2,372.65
+	vLLM 						| 2,138.45
+
+Notice that TTFT increased. Suppose we had the synchronous scheduler. If a request came in while step N was running, it would be scheduled on step N+1. However, in the asynchronous scheduler, a request coming in on step N would be scheduled on step N+2 since step N+1 was scheduled before it arrived. In the synchronous case, the first token is read after step N+1, while in the asynchronous case, it was read after step N+2. We will accept this tradeoff.
+
+# Part 2: Agentic Workload Benchmark
+
+Our benchmark so far was just 200 requests, with 16 concurrent responses at a time, where each requests required the LLM to answer the prompt. We are now going to change our benchmark to reflect agentic workloads. These are characterized by multi-turn conversations, sub-agents, and tool calls. For the benchmark, we will use [TraceLab](https://github.com/uw-syfi/TraceLab) which is supported on [AIPerf](https://docs.nvidia.com/aiperf/latest/tutorials/datasets-inputs/replay-trace-lab-agentic-coding-traces). 
+
+TraceLab contains anonymized logs of Claude Code and Codex CLI sessions. The dataset contains ~660k rounds from ~8k sessions. 
+
+---------------------------------------------------------------------------------------------------------
+
+TODO:
 
 - Agent workload benchmark
 - Prefix caching
@@ -635,7 +683,7 @@ CUDA_VISIBLE_DEVICES=3 uvicorn miniagentserve.server.api:app --port 8000
 
 # vLLM baseline
 CUDA_VISIBLE_DEVICES=3 vllm serve mistralai/Devstral-Small-2-24B-Instruct-2512 \
-  --tensor-parallel-size 1 --max-model-len 32768 --port 8001 \
+  --tensor-parallel-size 1 --port 8000 \
   --tool-call-parser mistral --enable-auto-tool-choice
 
 source ~/mini-agent-serve/venv/bin/activate
@@ -646,7 +694,7 @@ aiperf profile --model mistralai/Devstral-Small-2-24B-Instruct-2512 \
   --url http://localhost:8000 --endpoint-type responses --streaming \
   --synthetic-input-tokens-mean 512 --output-tokens-mean 128 \
   --concurrency 16 --request-count 200 --warmup-request-count 5 \
-  --artifact-dir artifacts/miniagentserve/v4/ --random-seed 42
+  --artifact-dir artifacts/miniagentserve/temp/ --random-seed 42
 
 vLLM (port 8001) — same flags, only the URL and artifact dir change:
 aiperf profile --model mistralai/Devstral-Small-2-24B-Instruct-2512 \
@@ -657,3 +705,12 @@ aiperf profile --model mistralai/Devstral-Small-2-24B-Instruct-2512 \
   --artifact-dir artifacts/vllm/ --random-seed 42
 
 
+
+
+
+VLLM_SERVER_DEV_MODE=1 CUDA_VISIBLE_DEVICES=0 vllm serve mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --tensor-parallel-size 1 --port 8000 \
+  --tool-call-parser mistral --enable-auto-tool-choice --enable-prefix-caching
+
+
+./venv/bin/aiperf profile   --model mistralai/Devstral-Small-2-24B-Instruct-2512   --tokenizer mistralai/Devstral-Small-2-24B-Instruct-2512   --url http://localhost:8000 --endpoint-type responses --streaming   --custom-dataset-type tracelab --input-file /raid/user_data/adityar2/dataset/syfi_coding_trace.jsonl.gz   --num-dataset-entries 500 --concurrency 32   --no-fixed-schedule --inter-turn-delay-cap-seconds 5   --random-seed 42 --artifact-dir artifacts/tracelab/vllm_default/
